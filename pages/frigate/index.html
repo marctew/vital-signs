@@ -51,7 +51,8 @@
       tile.insertBefore(canvas, tile.firstChild);
       var stopped = false, timer, useImage = !!camera.demo;
       function ready() { if (onReady) { onReady(); onReady = null; } }
-      function again() { timer = setTimeout(next, Math.max(1, Number(options.interval) || 2) * 1000); }
+      // Only ever one timer per tile: a second chain would double the request rate every round.
+      function again() { clearTimeout(timer); timer = setTimeout(next, Math.max(1, Number(options.interval) || 2) * 1000); }
       function url() {
         var height = Math.min(1080, Math.max(180, Math.round(tile.clientHeight * (window.devicePixelRatio || 1) / 60) * 60));
         return camera.demo || (base() + '/api/' + encodeURIComponent(camera.name) + '/latest.jpg?h=' + height);
@@ -64,11 +65,13 @@
         }
         var loader = new Image();
         loader.onload = function () {
+          // Detach first: clearing src fires onerror, which would schedule a second timer.
+          loader.onload = loader.onerror = null;
           if (!stopped) { img.src = loader.src; ready(); }
           loader.src = '';
           again();
         };
-        loader.onerror = again;
+        loader.onerror = function () { loader.onload = loader.onerror = null; again(); };
         loader.src = url() + (camera.demo ? '' : '&_=' + Date.now());
       }
       function next() {
