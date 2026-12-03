@@ -1,0 +1,199 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <title>Backups</title>
+  <link rel="stylesheet" href="../_shared/module.css">
+  <style>
+    .list { height: 100%; display: flex; flex-direction: column; gap: calc(var(--s) * 1.1); overflow: hidden; }
+
+    /* One panel per running job. Every flex child that holds text gets min-width: 0 so a long
+       name truncates instead of widening the layout. */
+    .item { flex: none; min-width: 0; display: flex; flex-direction: column; gap: calc(var(--s) * 0.8);
+            padding: calc(var(--s) * 1.5) calc(var(--s) * 1.8); background: var(--panel); border-radius: calc(var(--s) * 1.3); }
+    .line { display: flex; align-items: baseline; gap: calc(var(--s) * 1.2); min-width: 0; }
+    .name { flex: 0 1 auto; min-width: 0; font-size: calc(var(--s) * 3.4); font-weight: 650; }
+    .tags { flex: 0 1 auto; min-width: 0; display: flex; gap: calc(var(--s) * 0.6); overflow: hidden; }
+    .tag { flex: none; padding: 0.1em 0.55em; border-radius: 0.4em; font-size: calc(var(--s) * 1.9); font-weight: 650;
+           letter-spacing: 0.06em; text-transform: uppercase; white-space: nowrap; color: var(--fg); background: rgba(255, 255, 255, 0.1); }
+    .tag.first { background: color-mix(in srgb, var(--accent) 35%, transparent); }
+    .pct { flex: none; margin-left: auto; padding-left: calc(var(--s) * 1.2); font-size: calc(var(--s) * 3.4); font-weight: 700;
+           font-variant-numeric: tabular-nums; }
+    .sub { min-width: 0; font-size: calc(var(--s) * 2.4); color: var(--muted); font-variant-numeric: tabular-nums; }
+    .sub.lead { color: var(--fg); }
+    .file { min-width: 0; font-size: calc(var(--s) * 2.1); color: var(--muted); opacity: 0.8; }
+    .bar { height: calc(var(--s) * 0.8); border-radius: 99px; background: rgba(255, 255, 255, 0.1); overflow: hidden; }
+    .bar i { display: block; height: 100%; width: 0; border-radius: inherit; background: var(--accent); transition: width 1s ease; }
+    /* Progress not known yet: a sweep instead of a width. */
+    .bar.busy i { width: 100% !important; background: linear-gradient(90deg, transparent, var(--accent), transparent);
+                  background-size: 50% 100%; background-repeat: no-repeat; animation: sweep 1.8s linear infinite; }
+    @keyframes sweep { from { background-position: -50% 0; } to { background-position: 150% 0; } }
+
+    /* Queued jobs and finished runs: single quiet rows. */
+    .row { flex: none; min-width: 0; display: flex; align-items: baseline; gap: calc(var(--s) * 1.2);
+           padding: calc(var(--s) * 0.9) calc(var(--s) * 1.8); border-radius: calc(var(--s) * 1.1);
+           box-shadow: inset 0 0 0 calc(var(--s) * 0.18) rgba(255, 255, 255, 0.1); font-size: calc(var(--s) * 2.6); }
+    .row .name { font-size: inherit; font-weight: 550; }
+    .row .when { flex: none; margin-left: auto; color: var(--muted); font-variant-numeric: tabular-nums; white-space: nowrap; }
+    .queued { color: var(--muted); }
+    .queued .name { font-weight: 500; }
+    .dot { flex: none; align-self: center; width: 0.6em; height: 0.6em; border-radius: 50%; background: var(--muted); }
+    .dot.success { background: #37b26c; }
+    .dot.warning { background: #e3b341; }
+    .dot.failed { background: #ff5d5d; }
+    .heading { flex: none; font-size: calc(var(--s) * 2.1); font-weight: 600; letter-spacing: 0.08em; text-transform: uppercase;
+               color: var(--muted); margin-top: calc(var(--s) * 0.5); }
+  </style>
+</head>
+<body>
+  <!-- Backups (SafeHarbour). For trying layouts without SafeHarbour: ?demo=1 shows a running upload
+       and a queued job, ?demo=phase a job with no numbers yet, ?demo=recent the recent runs. -->
+  <div class="m">
+    <p class="m-title" id="title"></p>
+    <div class="m-body" id="body"></div>
+  </div>
+  <script src="../_shared/vitalsigns.js"></script>
+  <script>
+    var body = document.getElementById('body');
+    var options, last = null;
+    var KINDS = { prune: 'Prune', check: 'Check', restore: 'Restore' };
+
+    function el(tag, className, text) {
+      var node = document.createElement(tag);
+      if (className) node.className = className;
+      if (text !== undefined) node.textContent = text;
+      return node;
+    }
+    // Bytes the way the SABnzbd page writes megabytes: whole GB from 10 GB, one decimal below.
+    function size(bytes) {
+      if (bytes == null) return '';
+      var mb = bytes / 1048576;
+      if (mb >= 1048576) return (mb / 1048576).toFixed(mb >= 10485760 ? 0 : 1) + ' TB';
+      if (mb >= 1024) return (mb / 1024).toFixed(mb >= 10240 ? 0 : 1) + ' GB';
+      return Math.round(mb) + ' MB';
+    }
+    function duration(s) {
+      if (s == null) return '';
+      if (s < 60) return s + 's';
+      var m = Math.round(s / 60);
+      if (m < 60) return m + 'm';
+      var h = Math.floor(m / 60);
+      if (h < 48) return h + 'h ' + String(m % 60).padStart(2, '0') + 'm';
+      return Math.round(h / 24) + ' days';
+    }
+    function count(n) { return n.toLocaleString('en-GB'); }
+    function pct(p) { return (p >= 10 || p === 0 ? Math.floor(p) : p.toFixed(1).replace(/\.0$/, '')) + '%'; }
+
+    function tags(entry) {
+      var out = [];
+      if (entry.pbs) out.push(['PBS sync', '']);
+      else if (KINDS[entry.kind]) out.push([KINDS[entry.kind], '']);
+      if (entry.first_run) out.push(['First run', 'first']);
+      if (!out.length) return null;
+      var box = el('div', 'tags');
+      out.forEach(function (t) { box.appendChild(el('span', 'tag ' + t[1], t[0])); });
+      return box;
+    }
+
+    function running(entry) {
+      var item = el('div', 'item');
+      var line = item.appendChild(el('div', 'line'));
+      line.appendChild(el('div', 'name m-nowrap', entry.name));
+      var t = tags(entry);
+      if (t) line.appendChild(t);
+      var known = entry.percent != null;
+      if (known) line.appendChild(el('div', 'pct', pct(entry.percent)));
+
+      var bar = item.appendChild(el('div', 'bar' + (known ? '' : ' busy')));
+      bar.appendChild(el('i')).style.width = (known ? entry.percent : 0) + '%';
+
+      // "56% · 1h 20m left", or the phase in words while the numbers are not known.
+      var lead = [];
+      if (entry.eta_s != null) lead.push(duration(entry.eta_s) + ' left');
+      if (!known) lead.unshift(entry.phase || 'Starting');
+      if (lead.length) item.appendChild(el('div', 'sub lead m-nowrap', lead.join(' · ')));
+
+      // "291 GB of 515 GB · 28,383 of 30,328 files", leaving out what is not known.
+      var facts = [];
+      if (entry.bytes_done != null && entry.total_bytes) facts.push(size(entry.bytes_done) + ' of ' + size(entry.total_bytes));
+      else if (entry.bytes_done != null) facts.push(size(entry.bytes_done));
+      if (entry.files_done != null && entry.total_files) facts.push(count(entry.files_done) + ' of ' + count(entry.total_files) + ' files');
+      if (facts.length) item.appendChild(el('div', 'sub m-nowrap', facts.join(' · ')));
+
+      if (entry.file) item.appendChild(el('div', 'file m-nowrap', entry.file));
+      return item;
+    }
+
+    function render() {
+      if (!last) return;
+      document.getElementById('title').textContent = options.title || '';
+      var busy = last.running.length > 0 || last.queued.length > 0;
+      var recent = options.idle_mode === 'recent' ? (last.recent || []) : [];
+      VS.setActive(busy || recent.length > 0);
+      body.textContent = '';
+      if (!busy && !recent.length) return VS.message(body, options.idle || 'No backups running');
+
+      var list = body.appendChild(el('div', 'list'));
+      last.running.forEach(function (entry) { list.appendChild(running(entry)); });
+      last.queued.forEach(function (entry) {
+        var row = list.appendChild(el('div', 'row queued'));
+        row.appendChild(el('div', 'name m-nowrap', entry.name));
+        var t = tags(entry);
+        if (t) row.appendChild(t);
+        row.appendChild(el('div', 'when', 'waiting'));
+      });
+      if (!busy) {
+        list.appendChild(el('div', 'heading', 'Recent runs'));
+        recent.forEach(function (entry) {
+          var row = list.appendChild(el('div', 'row'));
+          row.appendChild(el('span', 'dot ' + entry.status));
+          row.appendChild(el('div', 'name m-nowrap', entry.name));
+          var t = tags(entry);
+          if (t) row.appendChild(t);
+          var when = [entry.status === 'success' || entry.status === 'warning' ? '' : entry.status.charAt(0).toUpperCase() + entry.status.slice(1),
+                      entry.at_label].filter(Boolean).join(' · ');
+          row.appendChild(el('div', 'when', when));
+        });
+      }
+      VS.clip(list);
+    }
+
+    // Sample data for trying layouts.
+    function demo(mode) {
+      var photos = { name: 'Photos', kind: 'backup', pbs: false, first_run: true, percent: 56.5, phase: 'Uploading',
+                     bytes_done: 312558632960, total_bytes: 553509396480, files_done: 28383, total_files: 30328, eta_s: 4800,
+                     file: '57731A7E-20BC-4F1A-9C0D-LONG-LIGHTROOM-PREVIEW-NAME-THAT-GOES-ON-AND-ON.lrprev' };
+      var queued = [{ name: 'Personal files', kind: 'backup', pbs: false, first_run: false },
+                    { name: 'Proxmox backups', kind: 'backup', pbs: true, first_run: false }];
+      if (mode === 'recent') {
+        return { state: 'idle', running: [], queued: [], recent: [
+          { name: 'Photos', kind: 'backup', pbs: false, first_run: false, status: 'success', at_label: 'Today 03:41' },
+          { name: 'Proxmox backups', kind: 'backup', pbs: true, first_run: false, status: 'warning', at_label: 'Today 02:10' },
+          { name: 'Personal files', kind: 'prune', pbs: false, first_run: false, status: 'failed', at_label: 'Yesterday 23:05' }] };
+      }
+      if (mode === 'phase') {
+        return { state: 'running', queued: queued, recent: [], running: [
+          { name: 'Proxmox backups', kind: 'backup', pbs: true, first_run: false, percent: null, phase: 'Waiting for PBS to be idle',
+            bytes_done: null, total_bytes: null, files_done: null, total_files: null, eta_s: null }] };
+      }
+      return { state: 'running', running: [photos], queued: queued.slice(0, 1), recent: [] };
+    }
+
+    function load() {
+      if (VS.params.demo) {
+        if (VS.params.demo === 'recent') options.idle_mode = 'recent';
+        last = demo(VS.params.demo);
+        return render();
+      }
+      VS.moduleData().then(function (data) { last = data; render(); })
+        .catch(function (e) { if (!last) { VS.message(body, e.message); VS.setActive(true); } VS.retrySoon(load); });
+    }
+
+    VS.module().then(function (o) {
+      options = o;
+      VS.every(5, load);
+      VS.onResize(render);
+    }).catch(function (e) { VS.message(body, e.message); });
+  </script>
+</body>
+</html>
