@@ -1,0 +1,23 @@
+{
+  "name": "Backups",
+  "description": "What SafeHarbour is backing up right now: progress, time left and what's queued.",
+  "can_hide": true,
+  "data": "backups",
+  "options": [
+    {"key": "title", "label": "Title (optional)", "type": "text", "default": "Backups"},
+    {"key": "url", "label": "SafeHarbour address", "type": "text", "default": "", "required": true, "private": true,
+     "help": "As the Vital Signs server reaches it, for example http://192.168.4.91:8650"},
+    {"key": "token", "label": "SafeHarbour API token", "type": "secret", "default": "", "required": true,
+     "help": "A read token from SafeHarbour: Settings, System, API tokens. It stays on the server. Leave blank when editing to keep the stored one."},
+    {"key": "show_queued", "label": "List queued jobs under the running one", "type": "checkbox", "default": true},
+    {"key": "show_file", "label": "Show the name of the file being uploaded", "type": "checkbox", "default": false,
+     "help": "Only a file name, never its folder, but it can still be personal (a photo's name)."},
+    {"key": "idle_mode", "label": "When nothing is running", "type": "select", "default": "text",
+     "choices": [
+       {"value": "text", "label": "Say so (a split screen pane can hide or show something else instead)"},
+       {"value": "recent", "label": "Show the last few finished runs"}
+     ]},
+    {"key": "idle", "label": "Text when nothing is running", "type": "text", "default": "No backups running"},
+    {"key": "accent", "default": "#64748b"}
+  ]
+}

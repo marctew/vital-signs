@@ -73,7 +73,11 @@ def list_modules():
         except ValueError:
             continue
         data["id"] = folder.name
-        data["options"] = [o for o in data.get("options", []) if o.get("type") in OPTION_TYPES] + COMMON_OPTIONS
+        # A module may change a common option (its own accent colour, say) by listing it with the same key.
+        own = {o.get("key"): o for o in data.get("options", []) if isinstance(o, dict)}
+        common = [{**c, **own[c["key"]], "type": c["type"]} if c["key"] in own else c for c in COMMON_OPTIONS]
+        keys = {c["key"] for c in COMMON_OPTIONS}
+        data["options"] = [o for o in own.values() if o.get("type") in OPTION_TYPES and o.get("key") not in keys] + common
         modules[folder.name] = data
     return modules
 
@@ -200,6 +204,8 @@ def config(content_id):
 def _failure(error):
     """A short reason a fetch failed, fit to show on a screen."""
     if isinstance(error, urllib.error.HTTPError):
+        if error.code in (401, 403):
+            return f"it did not accept the token (error {error.code})"
         return f"it answered with error {error.code}"
     reason = getattr(error, "reason", error)
     if isinstance(reason, TimeoutError) or "timed out" in str(reason):
@@ -935,6 +941,103 @@ def parse_bins(items, count, today):
 def fetch_bins(cfg, content_id):
     days = parse_bins(_homeform_feed(cfg, "bins"), cfg.get("count"), datetime.now().date())
     return {"days": days, "empty": not days, "fetched": round(time.time())}
+
+
+# --- backups (SafeHarbour) ---------------------------------------------------------------------
+#
+# SafeHarbour's standard-API feeds, read with a read token: `live` (running, then queued in start order)
+# and `runs` (newest first). See the brief in docs/specs/backups-module.md.
+
+BACKUP_KINDS = ("backup", "prune", "check", "restore")
+BACKUP_DONE = ("success", "warning", "failed", "cancelled")
+BACKUPS_RECENT = 4
+
+
+def _safeharbour_feed(cfg, name, **params):
+    base = (cfg.get("url") or "").strip().rstrip("/")
+    if not base:
+        raise ServiceError("Enter SafeHarbour's address")
+    if not cfg.get("token"):
+        raise ServiceError("Enter a SafeHarbour API token")
+    query = f"?{urlencode(params)}" if params else ""
+    body, _ = _get(f"{base}/api/v1/feeds/{name}{query}", {"Authorization": f"Bearer {cfg['token']}"})
+    reply = json.loads(body)
+    if not isinstance(reply, dict):
+        raise ValueError("unexpected reply")
+    items = reply.get("items")
+    return [i for i in items if isinstance(i, dict)] if isinstance(items, list) else []
+
+
+def _count(value):
+    """A non-negative whole number from the feed, or None when SafeHarbour does not know it."""
+    number = _sab_float(value)
+    return int(number) if number is not None and number >= 0 else None
+
+
+def _backup_item(item):
+    meta = item.get("meta") if isinstance(item.get("meta"), dict) else {}
+    kind = str(meta.get("kind") or "backup").lower()
+    return meta, {
+        "name": _short(str(item.get("title") or meta.get("job") or "Backup").strip(), 80) or "Backup",
+        "kind": kind if kind in BACKUP_KINDS else "backup",
+        "pbs": meta.get("job_type") == "pbs",
+        "first_run": meta.get("first_run") is True,
+    }
+
+
+def parse_backups(live_items, recent_items, options):
+    """SafeHarbour's live (and, when idle, recent runs) feed as what the page shows:
+    {"state": "running"|"idle", "running": [...], "queued": [...], "recent": [...]}."""
+    running, queued, recent = [], [], []
+    for item in live_items if isinstance(live_items, list) else []:
+        if not isinstance(item, dict):
+            continue
+        meta, entry = _backup_item(item)
+        status = str(meta.get("status") or "").lower()
+        if status == "queued":
+            if options.get("show_queued", True):
+                queued.append(entry)
+            continue
+        if status != "running":
+            continue
+        percent = _sab_float(meta.get("percent"))
+        phase = _plain(str(meta.get("phase") or ""), 120)
+        entry.update(
+            percent=round(max(0.0, min(100.0, percent)), 1) if percent is not None else None,
+            phase=phase[:1].upper() + phase[1:],
+            bytes_done=_count(meta.get("bytes_done")), total_bytes=_count(meta.get("total_bytes")),
+            files_done=_count(meta.get("files_done")), total_files=_count(meta.get("total_files")),
+            eta_s=_count(meta.get("eta_s")),
+        )
+        if options.get("show_file"):
+            # Only ever a file name, but strip any path in case that changes.
+            name = re.split(r"[\\/]", str(meta.get("current_file") or ""))[-1].strip()
+            entry["file"] = _short(name, 200) if name else None
+        running.append(entry)
+    if not running and not queued and options.get("idle_mode") == "recent":
+        for item in recent_items if isinstance(recent_items, list) else []:
+            if not isinstance(item, dict):
+                continue
+            meta, entry = _backup_item(item)
+            status = str(meta.get("status") or "").lower()
+            if status not in BACKUP_DONE:
+                continue
+            entry.update(status=status, at_label=_short(str(item.get("at_label") or ""), 40),
+                         bytes_added=_count(meta.get("bytes_added")), duration_s=_count(meta.get("duration_s")))
+            recent.append(entry)
+            if len(recent) == BACKUPS_RECENT:
+                break
+    return {"state": "running" if running or queued else "idle", "running": running, "queued": queued, "recent": recent}
+
+
+def fetch_backups(cfg, content_id):
+    live = _safeharbour_feed(cfg, "live")
+    recent = []
+    if not live and cfg.get("idle_mode") == "recent":
+        recent = _safeharbour_feed(cfg, "runs", limit=8)
+    result = parse_backups(live, recent, cfg)
+    result["fetched"] = round(time.time())
+    return result
 
 
 # --- sun, air quality (Open-Meteo) --------------------------------------------------------
@@ -1968,4 +2071,5 @@ PROVIDERS = {
     "ha_sensors": (fetch_ha_sensors, 5),
     "meals": (fetch_meals, 300),
     "bins": (fetch_bins, 1800),
+    "backups": (fetch_backups, 4),      # SafeHarbour's progress moves every few seconds
 }
