@@ -864,3 +864,21 @@ def test_renderer_status_reports_a_dead_thread(server, monkeypatch):
     renderer.status = "Ready"
     monkeypatch.setattr(eink, "renderer", renderer)     # never started, so not alive
     assert eink.renderer_status().startswith("Stopped unexpectedly")
+
+
+def test_device_logs_keep_the_time_they_happened(server):
+    """Entries the device could not send (no Wi-Fi) arrive together on the next good wake: each keeps its own time."""
+    now = 1_796_400_000.0
+    assert eink.log_time({"created_at": now - 1500}, now) == now - 1500
+    assert eink.log_time({"created_at": 1234}, now) == now, "a clock that was never set reads as 1970"
+    assert eink.log_time({"created_at": now + 3600}, now) == now, "not from the future"
+    assert eink.log_time({"created_at": "soon"}, now) == now
+    assert eink.log_time({"created_at": True}, now) == now
+    assert eink.log_time("plain text", now) == now
+
+    conn = database.connect(server.app.config["DB_PATH"])
+    conn.execute("INSERT INTO eink_devices (mac, friendly_id, api_key, first_seen, last_seen) VALUES ('AA', 'AA', 'k', 0, 0)")
+    dev = conn.execute("SELECT * FROM eink_devices").fetchone()
+    eink.add_logs(conn, dev, {"logs": [{"message": "first", "created_at": now - 1500},
+                                       {"message": "second", "created_at": now - 300}]}, now)
+    assert [(e["text"], e["at"]) for e in eink.recent_logs(conn, dev["id"])] == [("second", now - 300), ("first", now - 1500)]
