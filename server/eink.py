@@ -337,6 +337,16 @@ def record_wake(db, dev, headers, now):
                        (width, height, "portrait" if height > width else "landscape", dev["agent_id"]))
 
 
+def log_time(entry, received):
+    """When a log entry happened, given when it was received. The device keeps entries it could not send (no Wi-Fi, say) and sends them
+    on its next good wake, so the time it was received can be long after. Its own created_at is used when it
+    is believable: not in the future, and not from before the clock was set (which reads as 1970)."""
+    created = entry.get("created_at") if isinstance(entry, dict) else None
+    if isinstance(created, (int, float)) and not isinstance(created, bool) and received - 30 * 86400 < created <= received + 300:
+        return float(created)
+    return received
+
+
 def add_logs(db, dev, body, now):
     entries = body.get("logs") if isinstance(body, dict) else None
     if not isinstance(entries, list):
@@ -357,7 +367,7 @@ def recent_logs(db, device_id, limit=10):
         except ValueError:
             entry = row["body"]
         text = entry.get("message") or entry.get("log_message") or json.dumps(entry) if isinstance(entry, dict) else str(entry)
-        logs.append({"at": row["at"], "text": str(text)[:300]})
+        logs.append({"at": log_time(entry, row["at"]), "text": str(text)[:300]})
     return logs
 
 
