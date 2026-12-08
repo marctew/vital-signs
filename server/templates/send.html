@@ -7,7 +7,7 @@
 {% if not displays %}
 <p class="muted">No displays yet.</p>
 {% else %}
-<form method="post" action="{{ url_for('ui.send') }}" class="stack">
+<form method="post" action="{{ url_for('ui.send') }}" class="stack"><input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
   <label>Web address <input name="url" type="url" inputmode="url" value="{{ url }}" placeholder="https://…" required {% if not url %}autofocus{% endif %}></label>
   <label>For
     <select name="minutes">
@@ -28,7 +28,7 @@
 {% if showing %}
 <h2>Showing now</h2>
 {% for d in showing %}
-<form method="post" action="{{ url_for('ui.clear_override', display_id=d.id) }}" class="row">
+<form method="post" action="{{ url_for('ui.clear_override', display_id=d.id) }}" class="row"><input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
   <span><strong>{{ d.name }}</strong>: <code>{{ d.override.url }}</code> ({{ (d.override.remaining_s / 60) | round(0) | int }} min left)</span>
   <button>Stop</button>
 </form>

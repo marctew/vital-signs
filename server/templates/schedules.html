@@ -19,7 +19,7 @@ different playlist while a schedule is active. Times are the Pi's local time, an
       <td>{{ s.displays | join(', ') or '—' }}</td>
       <td>
         <form method="post" action="{{ url_for('ui.schedule_delete', schedule_id=s.id) }}"
-              data-confirm="Delete schedule {{ s.name }}? It is removed from every display."><button class="danger">Delete</button></form>
+              data-confirm="Delete schedule {{ s.name }}? It is removed from every display."><input type="hidden" name="csrf_token" value="{{ csrf_token() }}"><button class="danger">Delete</button></form>
       </td>
     </tr>
   {% else %}
@@ -34,7 +34,7 @@ different playlist while a schedule is active. Times are the Pi's local time, an
 {% endif %}
 
 <h2>{{ 'Edit ' ~ schedule.name if schedule else 'Add a schedule' }}</h2>
-<form method="post" action="{{ url_for('ui.schedule_save', schedule_id=schedule.id) if schedule else url_for('ui.schedule_save') }}" class="stack">
+<form method="post" action="{{ url_for('ui.schedule_save', schedule_id=schedule.id) if schedule else url_for('ui.schedule_save') }}" class="stack"><input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
   <label>Name <input name="name" value="{{ schedule.name if schedule else '' }}" placeholder="e.g. Weekday mornings" required></label>
   <div class="row">
     <label>On at <input type="time" name="on" value="{{ schedule.on if schedule else '07:00' }}" required></label>

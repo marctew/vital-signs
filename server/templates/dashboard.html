@@ -4,7 +4,7 @@
 <div class="row spread">
   <h1>Displays</h1>
   <form method="post" action="{{ url_for('ui.update_all') }}"
-        data-confirm="Pull the latest version on the server and every Pi? Devices with changes restart, and their screens reload.">
+        data-confirm="Pull the latest version on the server and every Pi? Devices with changes restart, and their screens reload."><input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
     <span class="muted">Server version {{ server_sha }}</span>
     <button title="Runs deploy/update.sh on the server and on every agent">Update all</button>
   </form>
@@ -17,8 +17,8 @@
   </div>
   <p class="muted">{{ p.model }}{% if p.size %} · {{ p.size }}{% endif %}. It shows "Adopt this display" with the same ID on its panel. Adopt it only if that is your device.</p>
   <div class="row">
-    <form method="post" action="{{ url_for('ui.eink_adopt', device_id=p.id) }}"><button class="primary">Adopt</button></form>
-    <form method="post" action="{{ url_for('ui.eink_forget', device_id=p.id) }}"><button class="danger">Forget</button></form>
+    <form method="post" action="{{ url_for('ui.eink_adopt', device_id=p.id) }}"><input type="hidden" name="csrf_token" value="{{ csrf_token() }}"><button class="primary">Adopt</button></form>
+    <form method="post" action="{{ url_for('ui.eink_forget', device_id=p.id) }}"><input type="hidden" name="csrf_token" value="{{ csrf_token() }}"><button class="danger">Forget</button></form>
   </div>
 </section>
 {% endfor %}
@@ -71,16 +71,16 @@
       {% if a.kind == 'eink' %}
       {% if not a.online %}
       <form method="post" action="{{ url_for('ui.delete_agent', agent_id=a.id) }}"
-            data-confirm="Forget {{ a.hostname }}? It shows up again as a new display the next time it wakes."><button class="danger">Forget</button></form>
+            data-confirm="Forget {{ a.hostname }}? It shows up again as a new display the next time it wakes."><input type="hidden" name="csrf_token" value="{{ csrf_token() }}"><button class="danger">Forget</button></form>
       {% endif %}
       {% else %}
       <form method="post" action="{{ url_for('ui.agent_command', agent_id=a.id, type_='restart_browser') }}"
-            data-confirm="Restart the browsers on {{ a.hostname }}? Its screens go blank for a few seconds."><button>Restart browsers</button></form>
+            data-confirm="Restart the browsers on {{ a.hostname }}? Its screens go blank for a few seconds."><input type="hidden" name="csrf_token" value="{{ csrf_token() }}"><button>Restart browsers</button></form>
       <form method="post" action="{{ url_for('ui.agent_command', agent_id=a.id, type_='reboot') }}"
-            data-confirm="Reboot {{ a.hostname }}? Its screens go dark for up to a minute."><button>Reboot</button></form>
+            data-confirm="Reboot {{ a.hostname }}? Its screens go dark for up to a minute."><input type="hidden" name="csrf_token" value="{{ csrf_token() }}"><button>Reboot</button></form>
       {% if not a.online %}
       <form method="post" action="{{ url_for('ui.delete_agent', agent_id=a.id) }}"
-            data-confirm="Forget {{ a.hostname }} and all of its displays?"><button class="danger">Forget</button></form>
+            data-confirm="Forget {{ a.hostname }} and all of its displays?"><input type="hidden" name="csrf_token" value="{{ csrf_token() }}"><button class="danger">Forget</button></form>
       {% endif %}
       {% endif %}
     </div>

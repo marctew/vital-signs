@@ -1,7 +1,7 @@
 {% extends "base.html" %}
 {% block main %}
 <h1>Playlist: {{ playlist.name }}</h1>
-<form method="post" action="{{ url_for('ui.playlist_rename', playlist_id=playlist.id) }}" class="row">
+<form method="post" action="{{ url_for('ui.playlist_rename', playlist_id=playlist.id) }}" class="row"><input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
   <label>Name <input name="name" value="{{ playlist.name }}" required></label>
   <button>Rename</button>
 </form>
@@ -22,17 +22,17 @@ instead, place <strong>{{ playlist.name }} (rotating)</strong> on the split's gr
       <td>{{ loop.index }}</td>
       <td>{{ i.name }}<br><code>{{ i.url }}</code></td>
       <td>
-        <form method="post" action="{{ url_for('ui.playlist_item_update', playlist_id=playlist.id, item_id=i.id) }}" class="row">
+        <form method="post" action="{{ url_for('ui.playlist_item_update', playlist_id=playlist.id, item_id=i.id) }}" class="row"><input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
           <input name="duration" type="number" min="1" value="{{ i.duration }}" class="narrow" aria-label="Duration in seconds">
           <button class="primary">Save</button>
         </form>
       </td>
       <td class="row">
-        <form method="post" action="{{ url_for('ui.playlist_item_move', playlist_id=playlist.id, item_id=i.id) }}">
+        <form method="post" action="{{ url_for('ui.playlist_item_move', playlist_id=playlist.id, item_id=i.id) }}"><input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
           <button name="dir" value="up" {% if loop.first %}disabled{% endif %} aria-label="Move up">↑</button>
           <button name="dir" value="down" {% if loop.last %}disabled{% endif %} aria-label="Move down">↓</button>
         </form>
-        <form method="post" action="{{ url_for('ui.playlist_item_delete', playlist_id=playlist.id, item_id=i.id) }}"><button class="danger">Remove</button></form>
+        <form method="post" action="{{ url_for('ui.playlist_item_delete', playlist_id=playlist.id, item_id=i.id) }}"><input type="hidden" name="csrf_token" value="{{ csrf_token() }}"><button class="danger">Remove</button></form>
       </td>
     </tr>
   {% else %}
@@ -43,7 +43,7 @@ instead, place <strong>{{ playlist.name }} (rotating)</strong> on the split's gr
 
 <h2>Add item</h2>
 {% if content %}
-<form method="post" action="{{ url_for('ui.playlist_item_add', playlist_id=playlist.id) }}" class="row">
+<form method="post" action="{{ url_for('ui.playlist_item_add', playlist_id=playlist.id) }}" class="row"><input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
   <label>Content
     <select name="content_id">
       {% for c in content %}<option value="{{ c.id }}">{{ c.name }}</option>{% endfor %}

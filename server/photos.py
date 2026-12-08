@@ -95,6 +95,13 @@ def albums():
     return render_template("albums.html", albums=list_albums())
 
 
+@bp.get("/albums/<album>/photos/<filename>")
+def thumb(album, filename):
+    """The Photos page's thumbnails: the same file as /photos/, behind the login, so the page also works
+    through the Cloudflare tunnel, where /photos/ (for the displays) answers 404."""
+    return serve(album, filename)
+
+
 @bp.post("/albums")
 def album_create():
     name = " ".join(request.form.get("name", "").split())

@@ -40,7 +40,7 @@
       <td>
         {% if i.kind != 'rotation' %}
         <form method="post" action="{{ url_for('ui.content_delete', item_id=i.id) }}"
-              data-confirm="Delete {{ i.name }}? It is removed from every playlist and split screen."><button class="danger">Delete</button></form>
+              data-confirm="Delete {{ i.name }}? It is removed from every playlist and split screen."><input type="hidden" name="csrf_token" value="{{ csrf_token() }}"><button class="danger">Delete</button></form>
         {% endif %}
       </td>
     </tr>
@@ -55,7 +55,7 @@
 {% set editing = item and item.kind == 'module' %}
 <h2>{{ ('Edit ' ~ item.name) if editing else ('Add: ' ~ module.name) }}</h2>
 <p class="muted">{{ module.description }}</p>
-<form method="post" class="stack" action="{{ url_for('ui.module_save', module_name=module.id, item_id=item.id) if editing else url_for('ui.module_save', module_name=module.id) }}">
+<form method="post" class="stack" action="{{ url_for('ui.module_save', module_name=module.id, item_id=item.id) if editing else url_for('ui.module_save', module_name=module.id) }}"><input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
   <label>Name <input name="name" value="{{ item.name if editing else module.name }}" required></label>
   {% for o in module.options %}
   {% set value = module_config.get(o.key, o.default) %}
@@ -165,7 +165,7 @@
 <datalist id="local-pages">
   {% for p in pages %}<option value="/pages/{{ p.name }}/">{% endfor %}
 </datalist>
-<form method="post" action="{{ url_for('ui.content_update', item_id=item.id) if item else url_for('ui.content_create') }}" class="stack">
+<form method="post" action="{{ url_for('ui.content_update', item_id=item.id) if item else url_for('ui.content_create') }}" class="stack"><input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
   <label>Name <input name="name" value="{{ item.name if item else '' }}" required></label>
   <label>URL <input name="url" list="local-pages" value="{{ item.url if item else '' }}" placeholder="https://… or /pages/name/?param=value" required></label>
   <label>Zoom <input name="zoom" type="number" step="0.05" min="0.1" max="10" value="{{ item.zoom if item else 1.0 }}"></label>
@@ -189,7 +189,7 @@ Sites that need a login may not stay signed in inside a split; test those before
 {% if not plain_items %}
 <p class="muted">Add some content or modules first.</p>
 {% else %}
-<form method="post" action="{{ url_for('ui.split_save', item_id=item.id) if split else url_for('ui.split_save') }}" class="stack" id="split-form">
+<form method="post" action="{{ url_for('ui.split_save', item_id=item.id) if split else url_for('ui.split_save') }}" class="stack" id="split-form"><input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
   <label>Name <input name="name" value="{{ item.name if split else '' }}" required></label>
   <label>Grid
     <select name="grid" id="split-grid">

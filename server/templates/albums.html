@@ -10,17 +10,17 @@ Photos are turned the right way up and scaled down as they are uploaded. Anyone 
   <div class="row spread">
     <h2>{{ album.name }} <span class="muted">{{ album.photos | length }} photo{{ '' if album.photos | length == 1 else 's' }}</span></h2>
     <form method="post" action="{{ url_for('photos.album_delete', album=album.name) }}"
-          data-confirm="Delete the album {{ album.name }} and every photo in it?"><button class="danger">Delete album</button></form>
+          data-confirm="Delete the album {{ album.name }} and every photo in it?"><input type="hidden" name="csrf_token" value="{{ csrf_token() }}"><button class="danger">Delete album</button></form>
   </div>
-  <form method="post" action="{{ url_for('photos.album_upload', album=album.name) }}" enctype="multipart/form-data" class="row">
+  <form method="post" action="{{ url_for('photos.album_upload', album=album.name) }}" enctype="multipart/form-data" class="row"><input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
     <label>Add photos <input type="file" name="files" accept="image/*" multiple required></label>
     <button class="primary">Upload</button>
   </form>
   <div class="thumbs">
     {% for photo in album.photos %}
     <form method="post" action="{{ url_for('photos.photo_delete', album=album.name, filename=photo.name) }}" class="thumb-item"
-          data-confirm="Delete {{ photo.name }}?">
-      <img src="{{ photo.url }}" alt="{{ photo.name }}" loading="lazy">
+          data-confirm="Delete {{ photo.name }}?"><input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
+      <img src="{{ url_for('photos.thumb', album=album.name, filename=photo.name) }}" alt="{{ photo.name }}" loading="lazy">
       <button class="danger" aria-label="Delete {{ photo.name }}" title="Delete {{ photo.name }}">×</button>
     </form>
     {% endfor %}
@@ -31,7 +31,7 @@ Photos are turned the right way up and scaled down as they are uploaded. Anyone 
 {% endfor %}
 
 <h2>New album</h2>
-<form method="post" action="{{ url_for('photos.album_create') }}" class="row">
+<form method="post" action="{{ url_for('photos.album_create') }}" class="row"><input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
   <label>Name <input name="name" required maxlength="50" placeholder="e.g. Holidays"></label>
   <button class="primary">Create</button>
 </form>

@@ -1,9 +1,12 @@
 """Shared fixtures. Run from the repo root: python -m pytest"""
+import secrets
 import sqlite3
 import sys
 from pathlib import Path
 
 import pytest
+from flask.testing import FlaskClient
+from werkzeug.datastructures import Headers
 
 sys.path.insert(0, str(Path(__file__).resolve().parent.parent))
 
@@ -15,10 +18,26 @@ AGENT = {"Authorization": "Bearer agent-token"}
 @pytest.fixture(autouse=True)
 def fresh_module_state():
     """Module data caches and failure back-offs live in memory, keyed by content id: every test starts clean."""
-    from server import modules
-    for state in (modules._cache, modules._failures, modules._last_failure, modules._source_down):
+    from server import auth, modules
+    for state in (modules._cache, modules._failures, modules._last_failure, modules._source_down, auth._fails):
         state.clear()
     yield
+
+
+class CsrfClient(FlaskClient):
+    """Sends the session's CSRF token with every POST, PUT, PATCH and DELETE, as the admin pages do (base.html's
+    meta tag and hidden fields; auth.py checks it). Set csrf = False for a client that doesn't."""
+    csrf = True
+
+    def open(self, *args, **kwargs):
+        method = str(kwargs.get("method") or "GET").upper()
+        if self.csrf and method in ("POST", "PUT", "PATCH", "DELETE") and not (args and not isinstance(args[0], str)):
+            headers = Headers(kwargs.get("headers") or {})
+            if "X-CSRF-Token" not in headers:
+                with self.session_transaction() as s:
+                    headers["X-CSRF-Token"] = s.setdefault("csrf", secrets.token_urlsafe(24))
+                kwargs["headers"] = headers
+        return super().open(*args, **kwargs)
 
 
 class Server:
@@ -29,6 +48,7 @@ class Server:
         self.cfg.update(data_dir=data_dir, agent_token="agent-token", **overrides)
         self.data_dir = data_dir
         self.app = create_app(self.cfg)
+        self.app.test_client_class = CsrfClient
         self.client = self.app.test_client()
 
     def poll(self, hostname="pi", displays=None, **extra):

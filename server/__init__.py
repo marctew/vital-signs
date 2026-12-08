@@ -2,10 +2,21 @@ __version__ = "1.1.1"
 
 from datetime import timedelta
 
-from flask import Flask, abort, request, send_from_directory
+from flask import Flask, abort, has_request_context, request, send_from_directory
+from flask.sessions import SecureCookieSessionInterface
+from werkzeug.middleware.proxy_fix import ProxyFix
 
 from . import (agent_api, auth, config, control_api, dataproxy, db, device_api, health, localpages, modules, photos,
                split, ui)
+
+
+class _SessionInterface(SecureCookieSessionInterface):
+    """The session cookie is Secure over https, which through the tunnel is always (ProxyFix reads cloudflared's
+    X-Forwarded-Proto), as in Muddy Paws and The Back Room. On the LAN, http://192.168.4.70:8080 gets an ordinary
+    cookie, because browsers drop Secure cookies on plain-http pages and sign-in would fail."""
+
+    def get_cookie_secure(self, app):
+        return has_request_context() and (request.is_secure or auth.from_tunnel())
 
 
 def create_app(cfg=None):
@@ -18,8 +29,14 @@ def create_app(cfg=None):
         folder.mkdir(parents=True, exist_ok=True)
 
     app = Flask(__name__)
+    # cloudflared (LXC 702) sends X-Forwarded-Proto and the public Host, so Pocket ID's callback URL is built as
+    # https://vitalsigns.marctew.co.uk; X-Forwarded-For is not trusted, so remote_addr stays the real peer.
+    app.wsgi_app = ProxyFix(app.wsgi_app, x_for=0, x_proto=1, x_host=1)
     app.secret_key = auth.secret_key(data_dir)
-    app.config["SESSION_COOKIE_SAMESITE"] = "Lax"   # keeps other sites from posting to the admin UI
+    app.session_interface = _SessionInterface()
+    # SameSite=Lax keeps the cookie off other sites' POSTs, as well as the CSRF token (auth.py) does.
+    app.config["SESSION_COOKIE_SAMESITE"] = "Lax"
+    app.config["SESSION_COOKIE_HTTPONLY"] = True
     app.config["PERMANENT_SESSION_LIFETIME"] = timedelta(days=30)
     app.config["VS"] = cfg
     app.config["DB_PATH"] = str(data_dir / "vitalsigns.db")
@@ -31,6 +48,7 @@ def create_app(cfg=None):
     db.init_app(app)
     for module in (auth, agent_api, control_api, dataproxy, device_api, health, localpages, modules, photos, split, ui):
         app.register_blueprint(module.bp)
+    auth.init_sso(app)                            # Pocket ID, when VITALSIGNS_OIDC_* are set (APP-STANDARD 14)
     try:                                          # the Design system card in Settings; du_flask.py is
         from .du_flask import init_design         # copied in by the design updater, so it may not be here yet
         init_design(app, data_dir / "design", version=__version__)

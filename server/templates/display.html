@@ -34,7 +34,7 @@
       {% endif %}
 
       <h2>Content</h2>
-      <form method="post" action="{{ url_for('ui.assign', display_id=d.id) }}" class="row">
+      <form method="post" action="{{ url_for('ui.assign', display_id=d.id) }}" class="row"><input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
         <label>Playlist
           <select name="playlist_id">
             <option value="">— none —</option>
@@ -50,12 +50,12 @@
         {% for c in content %}<option value="{{ c.url }}">{{ c.name }}</option>{% endfor %}
       </datalist>
       {% if d.override %}
-      <form method="post" action="{{ url_for('ui.clear_override', display_id=d.id) }}" class="row">
+      <form method="post" action="{{ url_for('ui.clear_override', display_id=d.id) }}" class="row"><input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
         <span>Override: {% if d.override.content %}<strong>{{ d.override.content }}</strong>{% else %}<code>{{ d.override.url }}</code>{% endif %} ({{ (d.override.remaining_s / 60) | round(1) }} min left)</span>
         <button>Clear override</button>
       </form>
       {% else %}
-      <form method="post" action="{{ url_for('ui.push_override', display_id=d.id) }}" class="row">
+      <form method="post" action="{{ url_for('ui.push_override', display_id=d.id) }}" class="row"><input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
         <label>Show this for a while instead
           <select name="content_id">
             <option value="">an address…</option>
@@ -76,13 +76,13 @@
       {{ timeline(week_segments(periods)) }}
       {% endif %}
       {% for r in d.playlist_rules %}
-      <form method="post" action="{{ url_for('ui.playlist_rule_delete', display_id=d.id, rule_id=r.id) }}" class="row">
+      <form method="post" action="{{ url_for('ui.playlist_rule_delete', display_id=d.id, rule_id=r.id) }}" class="row"><input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
         <span><strong>{{ r.playlist }}</strong> during {{ r.schedule }} <span class="muted">{{ r.on }} to {{ r.off }}, {% for n in r.days %}{{ day_names[n] }}{{ ' ' if not loop.last }}{% endfor %}</span></span>
         <button class="danger">Remove</button>
       </form>
       {% endfor %}
       {% if schedules and playlists %}
-      <form method="post" action="{{ url_for('ui.playlist_rule_add', display_id=d.id) }}" class="row">
+      <form method="post" action="{{ url_for('ui.playlist_rule_add', display_id=d.id) }}" class="row"><input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
         <label>Show
           <select name="playlist_id">{% for p in playlists %}<option value="{{ p.id }}">{{ p.name }}</option>{% endfor %}</select>
         </label>
@@ -98,7 +98,7 @@
       <h2>{{ 'Wake hours' if d.kind == 'eink' else 'Screen power' }}</h2>
       {{ timeline(week_segments(d.power_schedules)) }}
       {% if schedules %}
-      <form method="post" action="{{ url_for('ui.power_schedules', display_id=d.id) }}">
+      <form method="post" action="{{ url_for('ui.power_schedules', display_id=d.id) }}"><input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
         {% if d.kind == 'eink' %}
         <p class="muted">The device wakes to check for a new picture during any ticked schedule, and round the clock if none are ticked. Outside them the panel keeps its last picture and the battery is left alone. An override still gets through.</p>
         {% else %}
@@ -115,7 +115,7 @@
       <p class="muted">No schedules yet. <a href="{{ url_for('ui.schedules') }}">Create one</a> to {{ 'stop this device waking overnight' if d.kind == 'eink' else 'turn this screen off at set times' }}.</p>
       {% endif %}
       {% if displays | length > 1 %}
-      <form method="post" action="{{ url_for('ui.power_schedules_copy', display_id=d.id) }}" class="row">
+      <form method="post" action="{{ url_for('ui.power_schedules_copy', display_id=d.id) }}" class="row"><input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
         <label>Copy all schedules from
           <select name="from_id">
             {% for other in displays if other.id != d.id %}
@@ -129,7 +129,7 @@
 
       {% if d.kind == 'eink' %}
       <h2>E-ink</h2>
-      <form method="post" action="{{ url_for('ui.eink_settings', display_id=d.id) }}" class="stack">
+      <form method="post" action="{{ url_for('ui.eink_settings', display_id=d.id) }}" class="stack"><input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
         <label>Name <input name="name" value="{{ d.name }}" required maxlength="40"></label>
         <label class="check"><input type="checkbox" name="mains" {% if d.eink.mains %}checked{% endif %}> On mains power (it may wake as often as once a minute, and battery readings are ignored)</label>
         <label>Shortest sleep (minutes) <input name="min_minutes" type="number" min="1" max="720" step="1" value="{{ (d.eink.min_interval_s / 60) | round | int }}" class="narrow"></label>
@@ -153,7 +153,7 @@
         </fieldset>
         <div class="row"><button class="primary">Save</button></div>
       </form>
-      <form method="post" action="{{ url_for('ui.eink_pair', display_id=d.id) }}" class="row">
+      <form method="post" action="{{ url_for('ui.eink_pair', display_id=d.id) }}" class="row"><input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
         <span class="muted">{% if d.eink.pairing %}Re-pairing is open for a few minutes.{% else %}If the device was reset and shows "not registered":{% endif %}</span>
         <button>Re-pair</button>
       </form>
@@ -165,7 +165,7 @@
       {% endif %}
       {% else %}
       <h2>Display</h2>
-      <form method="post" action="{{ url_for('ui.display_transition', display_id=d.id) }}" class="row">
+      <form method="post" action="{{ url_for('ui.display_transition', display_id=d.id) }}" class="row"><input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
         <label>Moving between items
           <select name="transition">
             {% for value, label in transitions %}<option value="{{ value }}" {% if d.transition == value %}selected{% endif %}>{{ label }}</option>{% endfor %}
@@ -173,14 +173,14 @@
         </label>
         <button class="primary">Set</button>
       </form>
-      <form method="post" action="{{ url_for('ui.display_zoom', display_id=d.id) }}" class="row">
+      <form method="post" action="{{ url_for('ui.display_zoom', display_id=d.id) }}" class="row"><input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
         <label>Zoom for everything on this display <input name="zoom" type="number" step="0.05" min="0.1" max="10" value="{{ d.zoom }}" class="narrow"></label>
         <button class="primary">Set</button>
       </form>
       {% endif %}
       {% if not d.online %}
       <form method="post" action="{{ url_for('ui.delete_agent', agent_id=d.agent_id) }}" class="row"
-            data-confirm="Forget {{ d.agent }} and all of its displays?"><button class="danger">Forget {{ d.agent }}{{ '' if d.kind == 'eink' else ' and its displays' }}</button></form>
+            data-confirm="Forget {{ d.agent }} and all of its displays?"><input type="hidden" name="csrf_token" value="{{ csrf_token() }}"><button class="danger">Forget {{ d.agent }}{{ '' if d.kind == 'eink' else ' and its displays' }}</button></form>
       {% endif %}
     </div>
   </div>

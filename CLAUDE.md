@@ -2,7 +2,11 @@
 
 Self-hosted digital signage: a Flask server controls what each monitor on a Raspberry Pi shows. Read DESIGN.md before changing behaviour; it records decisions that are already made.
 
-Built to `docs/design/APP-STANDARD.md` and styled to `docs/design/DESIGN-SPEC.md`, with home screen icons to `docs/design/PWA-ICONS.md` (from `C:/ClaudeCowork/Design Uniformity`). Follow them; no one-off styles or layouts. The home screen PNGs and `favicon.ico` in `server/static/` are made from `server/static/brand/logo.svg` by `python tools/make_icons.py server/static`: never edit them by hand. The admin UI is Home category (teal). Its own styles are in `server/static/vitalsigns.css`; `server/static/design/`, `server/templates/macros/`, `server/templates/partials/`, `server/du_flask.py` and `docs/design/` are copied in by the design updater, so never edit them here. Pages shown on the displays (`pages/`) are signage, not admin UI, and keep their own look.
+Built to `docs/design/APP-STANDARD.md` and styled to `docs/design/DESIGN-SPEC.md`, with home screen icons to `docs/design/PWA-ICONS.md` (from `C:/ClaudeCowork/Design Uniformity`). Follow them; no one-off styles or layouts. The home screen PNGs and `favicon.ico` in `server/static/` are made from `server/static/brand/logo.svg` by `python tools/make_icons.py server/static`: never edit them by hand. The admin UI is Home category (teal). Its own styles are in `server/static/vitalsigns.css`; `server/static/design/`, `server/templates/macros/`, `server/templates/partials/`, `server/du_flask.py`, `server/du_auth.py` and `docs/design/` are copied in by the design updater, so never edit them here. Pages shown on the displays (`pages/`) are signage, not admin UI, and keep their own look.
+
+The admin UI has one optional password (`python -m server set-password`) and optional sign-in with Pocket ID (`server/du_auth.py`, APP-STANDARD 14), configured by `VITALSIGNS_OIDC_*` in `/etc/vitalsigns.env` (`deploy/vitalsigns.env.example`, written by `pocketid_inbox.py`); it's a single-password app, so the password always stays and linked Pocket ID accounts sign in as the one owner. The session generation and the links are in `auth.json` beside the hash (`server/auth.py`). Every POST, PUT, PATCH and DELETE from a browser needs the CSRF token (base.html's meta tag and fetch wrapper, a hidden `csrf_token` field in every form); only machine routes with their own credentials are left out.
+
+Public at https://vitalsigns.marctew.co.uk through the Cloudflare tunnel (cloudflared on LXC 702), for the signed-in admin UI only. `auth.tunnel_allowed()` is an allow-list: through the tunnel anything not on it answers 404, so a new route is LAN only until it's added there. Every `OPEN_PREFIXES` path (display pages, photos, the agent, data, module and e-ink APIs, `/healthz`) and the control API's token use stay LAN only; never put one on the allow-list. With no password set, the tunnel and any public address get 403.
 
 ## Layout
 
@@ -15,7 +19,7 @@ Built to `docs/design/APP-STANDARD.md` and styled to `docs/design/DESIGN-SPEC.md
 
 ## Rules
 
-- Both programs run from the repo root: `python -m server`, `python -m agent`. Python 3.11+. In production the server runs under gunicorn (`wsgi.py`, one worker) and deploys with `scripts/update.sh`; `/healthz` needs no login.
+- Both programs run from the repo root: `python -m server`, `python -m agent`. Python 3.11+. In production the server runs under gunicorn (`wsgi.py`, one worker) and deploys with `scripts/update.sh`; `/healthz` needs no login (LAN only).
 - REST only between agent and server. No WebSocket, no MQTT. The agent polls. (The server alone may talk MQTT to Home Assistant: `server/ha_mqtt.py`.)
 - Everything the agent shows is a URL in its own tab. Content is not iframed, with one exception Marc chose on 2026-10-04: split screens (`server/split.py`) put several content items in iframes on a grid on a server page, and the agent strips frame-blocking headers for those tabs.
 - UI routes and the control API both go through `server/services.py`. Add operations there, not in the route.

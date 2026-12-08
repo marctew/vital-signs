@@ -77,3 +77,19 @@ def test_restore_refuses_archives_that_are_not_ours(server, tmp_path):
         with pytest.raises(ValueError):
             backup.restore_backup(server.cfg, None, archive_with(name))
     assert not (tmp_path.parent / "evil").exists()
+
+
+def test_auth_json_is_backed_up_and_restored_with_the_password(server, tmp_path):
+    """auth.json (the session generation and the linked Pocket ID subjects) goes with the password hash."""
+    auth.set_password(server.data_dir, "correct horse")
+    with server.app.test_request_context():
+        auth.link(auth.OWNER, "sub-marc")
+    saved = auth.read_auth(server.data_dir)
+    archive = backup.make_backup(server.cfg, None)
+    with tarfile.open(archive) as tar:
+        assert "data/auth.json" in tar.getnames()
+    gc.collect()
+    auth.clear_password(server.data_dir)
+    assert auth.read_auth(server.data_dir)["sso_subs"] == []
+    backup.restore_backup(server.cfg, None, archive)
+    assert auth.read_auth(server.data_dir) == saved

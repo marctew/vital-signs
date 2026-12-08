@@ -1,7 +1,7 @@
 """Back up and restore everything that cannot be recreated from the repo.
 
 A backup is one .tar.gz holding the database, uploaded pages, photo albums, the admin
-password hash, the session key and the server config. Screenshots and content
+password hash and auth.json, the session key and the server config. Screenshots and content
 previews are left out: the displays send new ones. So is the modules' saved data.
 """
 import os
@@ -13,7 +13,7 @@ import time
 from pathlib import Path
 
 DATABASE = "vitalsigns.db"
-DATA_FILES = ("admin-password.hash", "secret-key")
+DATA_FILES = ("admin-password.hash", "auth.json", "secret-key")   # auth.json: the session generation and Pocket ID links
 DATA_FOLDERS = ("pages", "photos")      # uploaded pages and photo albums
 PREFIX = "vitalsigns-"
 

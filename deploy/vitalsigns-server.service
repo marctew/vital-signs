@@ -8,9 +8,12 @@ User=@USER@
 WorkingDirectory=@REPO@
 Environment=VITALSIGNS_CONFIG=/etc/vitalsigns/server.toml
 Environment=PYTHONUNBUFFERED=1
+# Pocket ID's VITALSIGNS_OIDC_* (written by pocketid_inbox.py; deploy/vitalsigns.env.example). Optional.
+EnvironmentFile=-/etc/vitalsigns.env
 # One worker: the Home Assistant bridge and module caches live in memory. The port must match
-# `port` in server.toml (install-server.sh fills it in).
-ExecStart=@REPO@/.venv/bin/gunicorn --workers 1 --threads 16 --bind 0.0.0.0:@PORT@ --timeout 120 --graceful-timeout 20 wsgi:app
+# `port` in server.toml (install-server.sh fills it in). The access log has no query strings (APP-STANDARD 3),
+# and the visitor's address after cloudflared's own for requests through the tunnel.
+ExecStart=@REPO@/.venv/bin/gunicorn --workers 1 --threads 16 --bind 0.0.0.0:@PORT@ --timeout 120 --graceful-timeout 20 --access-logfile - --access-logformat '%%(h)s %%({cf-connecting-ip}i)s %%(t)s "%%(m)s %%(U)s %%(H)s" %%(s)s %%(b)s "%%(a)s"' wsgi:app
 Restart=always
 RestartSec=3
 

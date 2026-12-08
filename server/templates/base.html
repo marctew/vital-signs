@@ -18,6 +18,24 @@
 <head>
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+  <meta name="csrf-token" content="{{ csrf_token() }}">
+  <script>
+    // APP-STANDARD 4: every POST, PUT, PATCH and DELETE this page makes to the app carries the session's CSRF
+    // token (auth.py checks it). Here in the head, so it's in place before any page script calls fetch().
+    (() => {
+      const token = document.querySelector('meta[name="csrf-token"]').content, plain = window.fetch.bind(window);
+      window.fetch = (input, init = {}) => {
+        const req = input instanceof Request ? input : null;
+        const method = (init.method || (req ? req.method : "GET")).toUpperCase();
+        if (method !== "GET" && method !== "HEAD" && new URL(req ? req.url : String(input), location.href).origin === location.origin) {
+          const headers = new Headers(init.headers || (req ? req.headers : undefined));
+          headers.set("X-CSRF-Token", token);
+          init = {...init, headers};
+        }
+        return plain(input, init);
+      };
+    })();
+  </script>
   {% include "partials/theme_head.html" %}
   <title>{% block title %}Vital Signs{% endblock %}</title>
   <link rel="stylesheet" href="{{ url_for('static', filename='design/uniform.css') }}">
@@ -44,14 +62,14 @@
       {% endfor %}
     </nav>
     {% include "partials/sidebar_toggle.html" %}
-    {% with signout_url=url_for('auth.logout') if auth_enabled and session.get('admin') else None, about_url=url_for('ui.about') %}
+    {% with signout_url=url_for('auth.logout') if signed_in else None, about_url=url_for('ui.about') %}
     {% include "partials/sidebar_foot.html" %}{% endwith %}
   </aside>
 
   <header class="topbar">
     <a href="{{ url_for('ui.dashboard') }}" class="brand topbar-brand"><img src="{{ url_for('static', filename='img/icon.svg') }}" alt=""><span>Vital <span class="brand-gradient">Signs</span></span></a>
-    {% if auth_enabled and session.get('admin') %}
-    <form method="post" action="{{ url_for('auth.logout') }}"><button class="btn-icon" aria-label="Sign out" title="Sign out">{{ icon('logout', 'icon') }}</button></form>
+    {% if signed_in %}
+    <form method="post" action="{{ url_for('auth.logout') }}"><input type="hidden" name="csrf_token" value="{{ csrf_token() }}"><button class="btn-icon" aria-label="Sign out" title="Sign out">{{ icon('logout', 'icon') }}</button></form>
     {% endif %}
   </header>
 

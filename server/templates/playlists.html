@@ -10,7 +10,7 @@
       <td>{{ p.item_count }}</td>
       <td>
         <form method="post" action="{{ url_for('ui.playlist_delete', playlist_id=p.id) }}"
-              data-confirm="Delete playlist {{ p.name }}? Displays showing it go blank."><button class="danger">Delete</button></form>
+              data-confirm="Delete playlist {{ p.name }}? Displays showing it go blank."><input type="hidden" name="csrf_token" value="{{ csrf_token() }}"><button class="danger">Delete</button></form>
       </td>
     </tr>
   {% else %}
@@ -20,7 +20,7 @@
 </table>
 
 <h2>New playlist</h2>
-<form method="post" action="{{ url_for('ui.playlist_create') }}" class="row">
+<form method="post" action="{{ url_for('ui.playlist_create') }}" class="row"><input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
   <label>Name <input name="name" required></label>
   <button class="primary">Create</button>
 </form>
