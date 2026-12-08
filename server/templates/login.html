@@ -1,12 +1,17 @@
-{% extends "base.html" %}
+{% extends "bare.html" %}
 {% block title %}Sign in · Vital Signs{% endblock %}
 {% block main %}
-<h1>Sign in</h1>
-{% if error %}<p class="flash error">{{ error }}</p>{% endif %}
-{% include "partials/sso_button.html" %}
-<form method="post" action="{{ url_for('auth.login') }}" class="stack"><input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
-  <input type="hidden" name="next" value="{{ next }}">
-  <label>Password <input type="password" name="password" autocomplete="current-password" autofocus required></label>
-  <div class="row"><button class="{{ 'btn-ghost' if sso_enabled is defined and sso_enabled() else 'primary' }}">Sign in</button></div>
-</form>
+<div class="card card-pad stack">
+  <h1 class="h2">Sign in</h1>
+  {% if error %}<div class="banner banner-danger" role="alert">{{ icon('alert', 'icon') }}<div>{{ error }}</div></div>{% endif %}
+  {% include "partials/sso_button.html" %}
+  <form method="post" action="{{ url_for('auth.login') }}" class="stack"><input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
+    <input type="hidden" name="next" value="{{ next }}">
+    <div class="field">
+      <label class="label" for="f-password">Password</label>
+      <input id="f-password" class="input" type="password" name="password" autocomplete="current-password" autofocus required>
+    </div>
+    <button class="{{ 'btn-ghost' if sso_enabled is defined and sso_enabled() else 'primary' }}">Sign in</button>
+  </form>
+</div>
 {% endblock %}

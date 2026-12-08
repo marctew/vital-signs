@@ -63,3 +63,14 @@ def test_sessions_survive_a_restart(make_server):
     second = make_server()
     second.client.set_cookie("session", cookie)
     assert second.client.get("/").status_code == 200
+
+
+def test_the_login_page_shows_no_menu(server):
+    """Signed out, the login page is the brand and one card (bare.html): no sidebar, no bottom nav, no links
+    to the admin pages."""
+    auth.set_password(server.data_dir, "correct horse")
+    page = server.app.test_client().get("/login").text
+    assert 'name="password"' in page and "Vital" in page
+    for absent in ('class="sidebar"', 'class="nav"', "bottom-nav", 'href="/playlists"', 'href="/settings"',
+                   'href="/albums"', "Sign out"):
+        assert absent not in page, absent

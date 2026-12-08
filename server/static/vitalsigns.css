@@ -7,6 +7,10 @@
  */
 
 /* ------------------------------------------------------------- shell */
+/* The signed-out pages (bare.html): the brand and one card, no navigation, as Muddy Paws. */
+.bare { max-width: 400px; margin: 0 auto; padding: 64px 16px; }
+.bare-brand { justify-content: center; margin-bottom: 24px; }
+.bare form button { width: 100%; }
 .sidebar-foot .nav-link { width: 100%; justify-content: flex-start; padding: 8px 12px; border: 0; background: none; box-shadow: none; }
 .page-header .h1 { margin: 0; }
 .main .page-header p { margin: 4px 0 0; }
