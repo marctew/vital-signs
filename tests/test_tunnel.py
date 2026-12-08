@@ -303,3 +303,20 @@ def test_every_answer_has_a_cache_control(site):
     lan = site.app.test_client()
     photo = next((site.data_dir / "photos" / "Holidays").iterdir()).name
     assert lan.get(f"/photos/Holidays/{photo}").headers["Cache-Control"].startswith("private")
+
+
+def test_local_pages_are_plain_names_through_the_tunnel(site):
+    """/pages/ is LAN only, so the Local pages list doesn't link to it from outside (a link would 404)."""
+    html = Visitor(site).sign_in().get("/local-pages").text
+    assert 'href="/pages/' not in html
+    assert "<td>clock</td>" in html
+    assert "Open on the home network" in html
+
+
+def test_local_pages_are_links_on_the_lan(site):
+    lan = site.app.test_client()
+    r = lan.post("/login", data={"password": PASSWORD, "next": "/"}, base_url=LAN)
+    assert r.status_code == 302, r.text
+    html = lan.get("/local-pages", base_url=LAN).text
+    assert 'href="/pages/clock/"' in html
+    assert "Open on the home network" not in html

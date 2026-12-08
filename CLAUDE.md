@@ -19,7 +19,7 @@ Public at https://vitalsigns.marctew.co.uk through the Cloudflare tunnel (cloudf
 
 ## Rules
 
-- Both programs run from the repo root: `python -m server`, `python -m agent`. Python 3.11+. In production the server runs under gunicorn (`wsgi.py`, one worker) and deploys with `scripts/update.sh`; `/healthz` needs no login (LAN only). gunicorn reads `gunicorn.conf.py` from the repo root: it keeps polls that went well (the agents', module data, `/healthz`) out of the access log.
+- Both programs run from the repo root: `python -m server`, `python -m agent`. Python 3.11+. In production the server runs under gunicorn (`wsgi.py`, one worker) and deploys with `scripts/update.sh`; `/healthz` needs no login (LAN only). gunicorn reads `gunicorn.conf.py` from the repo root: it sets the access log's format, logs the visitor's `CF-Connecting-IP` only when the peer is cloudflared (`VITALSIGNS_TUNNEL_PEER`, like `auth.from_tunnel_peer()`), and keeps polls that went well (the agents', module data, `/healthz`) out of the access log.
 - REST only between agent and server. No WebSocket, no MQTT. The agent polls. (The server alone may talk MQTT to Home Assistant: `server/ha_mqtt.py`.)
 - Everything the agent shows is a URL in its own tab. Content is not iframed, with one exception Marc chose on 2026-10-04: split screens (`server/split.py`) put several content items in iframes on a grid on a server page, and the agent strips frame-blocking headers for those tabs.
 - UI routes and the control API both go through `server/services.py`. Add operations there, not in the route.
