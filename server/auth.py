@@ -14,7 +14,8 @@ the csrf_token form field or the X-CSRF-Token header (base.html adds it to the p
 what machines call with their own credentials (everything under OPEN_PREFIXES: the agents, e-ink devices and
 display pages) and the control API with a Bearer token. The login form itself is pre-session.
 
-The Cloudflare tunnel (https://vitalsigns.marctew.co.uk; a request through it has CF-Connecting-IP or CF-Ray):
+The Cloudflare tunnel (https://vitalsigns.marctew.co.uk; a request through it comes from cloudflared, whose address
+is VITALSIGNS_TUNNEL_PEER (default 192.168.4.122, LXC 702), or has CF-Connecting-IP or CF-Ray):
 only the admin web UI goes through it, by an allow-list (tunnel_allowed()). Anything not on it answers 404,
 so a new route is LAN only until it's added. Every OPEN_PREFIXES path (display pages, photos, the agent, data,
 module and e-ink APIs, /healthz) and the control API's token use answer 404 through it, signed in or not. With
@@ -199,10 +200,25 @@ def _refuse_csrf():
 
 # ---- the tunnel ---------------------------------------------------------------------------------
 
+DEFAULT_TUNNEL_PEER = "192.168.4.122"     # cloudflared on LXC 702
+
+
+def tunnel_peer():
+    """The address cloudflared connects from: VITALSIGNS_TUNNEL_PEER in /etc/vitalsigns.env, or LXC 702's."""
+    return (os.environ.get("VITALSIGNS_TUNNEL_PEER") or DEFAULT_TUNNEL_PEER).strip()
+
+
+def from_tunnel_peer():
+    """The TCP peer is cloudflared itself (ProxyFix trusts no X-Forwarded-For, so remote_addr is the real peer).
+    Only then are cloudflared's headers about the visitor believed."""
+    return (request.remote_addr or "") == tunnel_peer()
+
+
 def from_tunnel():
-    """The request came through the Cloudflare tunnel (cloudflared on LXC 702 adds both headers). Anyone on the
-    LAN could add them too, which only makes the app refuse them more, never less."""
-    return bool(request.headers.get("CF-Connecting-IP") or request.headers.get("CF-Ray"))
+    """The request came through the Cloudflare tunnel: it's from cloudflared, or it carries the headers cloudflared
+    adds. Anyone on the LAN could add the headers too, which only makes the app refuse them more, never less;
+    nothing that loosens a rule (client_addr()) believes the headers unless the peer is cloudflared."""
+    return (from_tunnel_peer() or bool(request.headers.get("CF-Connecting-IP") or request.headers.get("CF-Ray")))
 
 
 def from_home_network():
@@ -272,7 +288,12 @@ def safe_next(target):
 # ---- the lockout (APP-STANDARD 4 and 9): per address, the visitor's own through the tunnel ----------
 
 def client_addr():
-    return request.headers.get("CF-Connecting-IP") or request.remote_addr or "?"
+    """Whom to count wrong passwords against: the visitor's own address (CF-Connecting-IP) when the request came
+    from cloudflared, otherwise the TCP peer. A LAN client sending its own CF-Connecting-IP is still counted by its
+    real address, so changing the header doesn't reset the count."""
+    if from_tunnel_peer():
+        return request.headers.get("CF-Connecting-IP") or request.remote_addr or "?"
+    return request.remote_addr or "?"
 
 
 def locked_for(addr):
