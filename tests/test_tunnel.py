@@ -93,6 +93,7 @@ class Visitor:
 
     def open(self, path, method="GET", **kw):
         headers = {**TUNNEL, **kw.pop("headers", {})}
+        kw.setdefault("environ_base", {"REMOTE_ADDR": auth.DEFAULT_TUNNEL_PEER})   # cloudflared is the TCP peer
         return self.c.open(path, method=method, base_url=PUBLIC, headers=headers, **kw)
 
     def get(self, path, **kw):
@@ -142,6 +143,18 @@ def test_every_open_path_but_the_login_page_404s_through_the_tunnel_signed_in_or
 
 def test_cf_ray_alone_counts_as_the_tunnel(site):
     r = site.app.test_client().get("/pages/clock/", headers={"CF-Ray": "x"})
+    assert r.status_code == 404
+
+
+def test_a_fake_cf_connecting_ip_on_the_lan_still_counts_as_the_tunnel(site):
+    """Faking the header only makes the app stricter: LAN-only paths 404 whatever the peer."""
+    r = site.app.test_client().get("/pages/clock/", headers={"CF-Connecting-IP": "203.0.113.9"},
+                                   environ_base={"REMOTE_ADDR": "192.168.4.20"})
+    assert r.status_code == 404
+
+
+def test_anything_from_cloudflared_counts_as_the_tunnel_even_without_its_headers(site):
+    r = site.app.test_client().get("/pages/clock/", environ_base={"REMOTE_ADDR": auth.DEFAULT_TUNNEL_PEER})
     assert r.status_code == 404
 
 
@@ -227,8 +240,8 @@ def test_x_forwarded_for_is_ignored(server):
     server.app.test_client().get("/whoami", base_url=LAN,
                                  headers={"X-Forwarded-For": "203.0.113.50", "X-Forwarded-Proto": "https",
                                           "X-Forwarded-Host": "vitalsigns.marctew.co.uk"},
-                                 environ_base={"REMOTE_ADDR": "192.168.4.122"})
-    assert seen == {"addr": "192.168.4.122", "scheme": "https", "host": "vitalsigns.marctew.co.uk"}
+                                 environ_base={"REMOTE_ADDR": "192.168.4.50"})   # not cloudflared: /whoami isn't on the allow-list
+    assert seen == {"addr": "192.168.4.50", "scheme": "https", "host": "vitalsigns.marctew.co.uk"}
 
 
 class StubPocketID:

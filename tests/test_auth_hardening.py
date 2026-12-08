@@ -153,17 +153,47 @@ def test_success_resets_the_count(server):
     assert "wait" not in _wrong(c, 4).text
 
 
+CLOUDFLARED = {"REMOTE_ADDR": auth.DEFAULT_TUNNEL_PEER}
+
+
 def test_through_the_tunnel_the_lockout_is_per_visitor(server):
     auth.set_password(server.data_dir, PASSWORD)
     c = plain(server)
     tunnel = {"CF-Connecting-IP": "203.0.113.9", "X-Forwarded-Proto": "https"}
     base = "https://vitalsigns.marctew.co.uk"
-    assert "wait 1 min" in _wrong(c, 5, headers=tunnel, base_url=base).text
+    assert "wait 1 min" in _wrong(c, 5, headers=tunnel, base_url=base, environ_base=CLOUDFLARED).text
     assert "203.0.113.9" in auth._fails
+    assert auth.DEFAULT_TUNNEL_PEER not in auth._fails
     other = plain(server)
-    r = other.post("/login", data={"password": PASSWORD}, base_url=base,
+    r = other.post("/login", data={"password": PASSWORD}, base_url=base, environ_base=CLOUDFLARED,
                    headers={**tunnel, "CF-Connecting-IP": "198.51.100.7"})
     assert r.status_code == 302, "another visitor through the same cloudflared isn't locked out"
+
+
+def test_a_fake_cf_connecting_ip_on_the_lan_doesnt_dodge_the_lockout(server):
+    """Only cloudflared's CF-Connecting-IP is believed: a LAN client rotating its own is counted by its address."""
+    auth.set_password(server.data_dir, PASSWORD)
+    c = plain(server)
+    lan = {"REMOTE_ADDR": "192.168.4.20"}
+    for n in range(5):
+        c.post("/login", data={"password": "nope"}, environ_base=lan, headers={"CF-Connecting-IP": f"203.0.113.{n}"})
+    assert auth.locked_for("192.168.4.20") > 0
+    assert not any(addr.startswith("203.0.113.") for addr in auth._fails)
+    r = c.post("/login", data={"password": PASSWORD}, environ_base=lan, headers={"CF-Connecting-IP": "203.0.113.99"})
+    assert r.status_code == 200 and "Too many wrong passwords" in r.text
+
+
+def test_the_tunnel_peer_comes_from_the_environment(server, monkeypatch):
+    monkeypatch.setenv("VITALSIGNS_TUNNEL_PEER", "192.168.4.200")
+    auth.set_password(server.data_dir, PASSWORD)
+    c = plain(server)
+    tunnel = {"CF-Connecting-IP": "203.0.113.9", "X-Forwarded-Proto": "https"}
+    base = "https://vitalsigns.marctew.co.uk"
+    _wrong(c, 1, headers=tunnel, base_url=base, environ_base={"REMOTE_ADDR": "192.168.4.200"})
+    assert "203.0.113.9" in auth._fails
+    auth._fails.clear()
+    _wrong(c, 1, headers=tunnel, base_url=base, environ_base=CLOUDFLARED)   # the default is no longer trusted
+    assert list(auth._fails) == [auth.DEFAULT_TUNNEL_PEER]
 
 
 def test_x_forwarded_for_doesnt_dodge_the_lockout_on_the_lan(server):
