@@ -1,5 +1,7 @@
-"""The access log leaves out polls that went well (gunicorn.conf.py), and keeps everything else."""
+"""The access log (gunicorn.conf.py) leaves out polls that went well, keeps everything else, and believes
+CF-Connecting-IP only from cloudflared."""
 
+import datetime
 import importlib.util
 from pathlib import Path
 
@@ -40,3 +42,81 @@ def test_the_logger_skips_quiet_requests_only(monkeypatch):
     log.access(Resp(), None, {"PATH_INFO": "/settings"}, None)
     assert seen == ["/settings"]
     assert conf.logger_class is conf.QuietPolls
+
+
+# ---- whose address the access log shows ------------------------------------------------------------
+
+class _Resp:
+    status = "200 OK"
+    headers = []
+    sent = 12
+
+
+class _Req:
+    def __init__(self, headers):
+        self.headers = [(k.upper(), v) for k, v in headers.items()]
+
+
+def _logged(monkeypatch, peer, headers=None, path="/settings", fmt=None):
+    """Run one request through the real logger and return the line it would have written."""
+    from gunicorn.config import Config
+
+    cfg = Config()
+    cfg.set("accesslog", "-")
+    cfg.set("access_log_format", fmt or conf.access_log_format)
+    log = conf.QuietPolls(cfg)
+    lines = []
+    monkeypatch.setattr(log.access_log, "info", lambda f, atoms: lines.append(f % atoms))
+    headers = headers or {}
+    environ = {"REMOTE_ADDR": peer, "REQUEST_METHOD": "GET", "RAW_URI": path, "PATH_INFO": path,
+               "SERVER_PROTOCOL": "HTTP/1.1", "QUERY_STRING": "", "HTTP_USER_AGENT": "test"}
+    environ.update({"HTTP_" + k.upper().replace("-", "_"): v for k, v in headers.items()})
+    log.access(_Resp(), _Req(headers), environ, datetime.timedelta(seconds=0))
+    return lines
+
+
+@pytest.fixture
+def default_peer(monkeypatch):
+    monkeypatch.delenv("VITALSIGNS_TUNNEL_PEER", raising=False)
+
+
+def test_a_lan_client_with_a_made_up_header_is_logged_by_its_own_address(monkeypatch, default_peer):
+    [line] = _logged(monkeypatch, "192.168.4.50", {"CF-Connecting-IP": "203.0.113.9"})
+    assert line.startswith("192.168.4.50 192.168.4.50 ")
+    assert "203.0.113.9" not in line
+
+
+def test_a_request_from_cloudflared_is_logged_by_the_visitors_address(monkeypatch, default_peer):
+    [line] = _logged(monkeypatch, "192.168.4.122", {"CF-Connecting-IP": "203.0.113.9"})
+    assert line.startswith("192.168.4.122 203.0.113.9 ")
+
+
+def test_cloudflared_without_the_header_logs_the_peer(monkeypatch, default_peer):
+    [line] = _logged(monkeypatch, "192.168.4.122")
+    assert line.startswith("192.168.4.122 192.168.4.122 ")
+
+
+def test_the_tunnel_peer_comes_from_the_environment(monkeypatch):
+    monkeypatch.setenv("VITALSIGNS_TUNNEL_PEER", "10.0.0.7")
+    assert _logged(monkeypatch, "10.0.0.7", {"CF-Connecting-IP": "203.0.113.9"})[0].startswith("10.0.0.7 203.0.113.9 ")
+    assert _logged(monkeypatch, "192.168.4.122", {"CF-Connecting-IP": "203.0.113.9"})[0].startswith(
+        "192.168.4.122 192.168.4.122 ")
+
+
+def test_an_old_unit_format_with_the_cf_atom_logs_the_trusted_address_too(monkeypatch, default_peer):
+    old = '%(h)s %({cf-connecting-ip}i)s %(t)s "%(m)s %(U)s %(H)s" %(s)s %(b)s "%(a)s"'
+    assert _logged(monkeypatch, "192.168.4.50", {"CF-Connecting-IP": "203.0.113.9"}, fmt=old)[0].startswith(
+        "192.168.4.50 192.168.4.50 ")
+    assert _logged(monkeypatch, "192.168.4.122", {"CF-Connecting-IP": "203.0.113.9"}, fmt=old)[0].startswith(
+        "192.168.4.122 203.0.113.9 ")
+
+
+def test_the_format_has_no_query_string_and_quiet_polls_stay_out(monkeypatch, default_peer):
+    assert "%(q)s" not in conf.access_log_format and "%(r)s" not in conf.access_log_format
+    assert _logged(monkeypatch, "192.168.4.50", path="/api/agent/poll") == []
+
+
+def test_the_default_tunnel_peer_matches_the_app():
+    from server import auth
+
+    assert conf.DEFAULT_TUNNEL_PEER == auth.DEFAULT_TUNNEL_PEER

@@ -4,12 +4,13 @@
 <p class="muted">Each page is a folder with an <code>index.html</code>, served at <code>/pages/&lt;name&gt;/</code>.
 Repo pages come from <code>pages/</code> via <code>git pull</code>; uploaded pages live in the data folder.
 Every page is offered as content automatically.</p>
+{% if via_tunnel %}<p class="muted">Open on the home network: local pages aren't reachable from outside.</p>{% endif %}
 <table>
   <thead><tr><th>Name</th><th>Source</th><th></th></tr></thead>
   <tbody>
   {% for p in pages %}
     <tr>
-      <td><a href="/pages/{{ p.name }}/" target="_blank" rel="noopener">{{ p.name }}</a></td>
+      <td>{% if via_tunnel %}{{ p.name }}{% else %}<a href="/pages/{{ p.name }}/" target="_blank" rel="noopener">{{ p.name }}</a>{% endif %}</td>
       <td>{{ p.source }}</td>
       <td>
         {% if p.source == 'upload' %}

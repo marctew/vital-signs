@@ -8,7 +8,7 @@ from flask import Blueprint, abort, current_app, flash, redirect, render_templat
 
 from shared.protocol import start_update
 
-from . import eink, ha_mqtt, localpages, modules, services
+from . import auth, eink, ha_mqtt, localpages, modules, services
 from .db import get_db
 
 bp = Blueprint("ui", __name__)
@@ -638,7 +638,8 @@ def schedule_delete(schedule_id):
 @bp.get("/local-pages")
 def pages():
     localpages.sync_content(get_db())
-    return render_template("pages.html", pages=localpages.list_pages())
+    # /pages/ is LAN only (auth.tunnel_allowed()), so through the tunnel the names aren't links that would 404.
+    return render_template("pages.html", pages=localpages.list_pages(), via_tunnel=auth.from_tunnel())
 
 
 @bp.post("/local-pages/upload")
