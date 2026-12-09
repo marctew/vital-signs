@@ -13,7 +13,7 @@ import sys
 
 from waitress import serve
 
-from . import auth, backup, config, create_app, eink, ha_mqtt
+from . import auth, awtrix, backup, config, create_app, eink, ha_mqtt
 
 
 def set_password(cfg):
@@ -62,6 +62,7 @@ def main():
     app = create_app(cfg)
     ha_mqtt.start(app)      # does nothing until Home Assistant is set up on the Settings page
     eink.start(app)         # does nothing until there is an e-ink display to draw for
+    awtrix.start(app)       # reads pixel clocks' stats; idle with none added
     logging.info("Vital Signs server on http://%s:%s (data in %s)", cfg["host"], cfg["port"], cfg["data_dir"])
     serve(app, host=cfg["host"], port=cfg["port"], threads=8)
 

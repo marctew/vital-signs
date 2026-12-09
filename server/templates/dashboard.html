@@ -22,6 +22,23 @@
   </div>
 </section>
 {% endfor %}
+<details class="card add-clock">
+  <summary>Add a pixel clock</summary>
+  <p class="muted">An Ulanzi TC001 or another clock running AWTRIX 3. It must be on and on the network: the server checks it answers before adding it.</p>
+  <form method="post" action="{{ url_for('ui.awtrix_add') }}" class="stack"><input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
+    <div class="row">
+      <label>Name <input name="name" required maxlength="24" pattern="[a-z0-9][a-z0-9-]*" placeholder="desk" class="narrow"></label>
+      <label class="grow">Address <input name="host" required placeholder="192.168.4.150"></label>
+      <label>MQTT prefix <input name="mqtt_prefix" placeholder="awtrix_desk" class="narrow"></label>
+    </div>
+    <div class="row">
+      <label>Username <input name="username" autocomplete="off" class="narrow"></label>
+      <label>Password <input name="password" type="password" autocomplete="new-password" class="narrow"></label>
+    </div>
+    <p class="muted help">Username and password only if they are set on the clock's own web page. The MQTT prefix is the one on that page too; it will be used for the buttons later.</p>
+    <div class="row"><button class="primary">Add</button></div>
+  </form>
+</details>
 {% if not displays %}
   <p class="muted">No displays yet. A display appears here the first time its agent polls the server; an e-ink device appears above, to adopt, the first time it wakes.</p>
 {% endif %}
@@ -32,7 +49,7 @@
       <h2><a href="{{ url_for('ui.display', display_id=d.id) }}">{{ d.name }}</a></h2>
       {{ parts.badges(d) }}
     </div>
-    <p class="muted">{{ d.agent }} · {{ d.width }}×{{ d.height }} {{ d.orientation }}{% if d.kind == 'eink' %} · e-ink{% endif %}</p>
+    <p class="muted">{{ d.agent }} · {{ d.width }}×{{ d.height }} {{ d.orientation }}{% if d.kind == 'eink' %} · e-ink{% elif d.kind == 'awtrix' %} · pixel clock{% endif %}</p>
     <a href="{{ url_for('ui.display', display_id=d.id) }}" title="Manage {{ d.name }}">{{ parts.screenshot(d) }}</a>
     <p>Showing: <span class="js-current">—</span></p>
     <ul class="errors js-errors"></ul>
@@ -62,13 +79,16 @@
       <span class="badge js-agent-online {{ 'ok' if a.online else 'bad' }}">{{ 'online' if a.online else 'offline' }}</span>
       {% if a.version_drift %}<span class="badge warn" title="Agent {{ a.git_sha }}, server {{ server_sha }}">version drift</span>{% endif %}
     </div>
-    <p class="muted">Displays: {{ a.displays | join(', ') or 'none' }} · {{ 'firmware' if a.kind == 'eink' else 'agent' }} {{ a.git_sha }}</p>
+    <p class="muted">Displays: {{ a.displays | join(', ') or 'none' }} · {{ 'firmware' if a.kind in ('eink', 'awtrix') else 'agent' }} {{ a.git_sha }}</p>
     <dl class="facts js-facts">
       {% for f in a.facts %}<dt>{{ f.label }}</dt><dd {% if f.warn %}class="warn"{% endif %}>{{ f.value }}</dd>{% endfor %}
     </dl>
     {% if not a.facts %}<p class="muted">No health readings yet.</p>{% endif %}
     <div class="row">
-      {% if a.kind == 'eink' %}
+      {% if a.kind == 'awtrix' %}
+      <form method="post" action="{{ url_for('ui.delete_agent', agent_id=a.id) }}"
+            data-confirm="Forget {{ a.hostname }}? Apps already on the clock stay there until it restarts."><input type="hidden" name="csrf_token" value="{{ csrf_token() }}"><button class="danger">Forget</button></form>
+      {% elif a.kind == 'eink' %}
       {% if not a.online %}
       <form method="post" action="{{ url_for('ui.delete_agent', agent_id=a.id) }}"
             data-confirm="Forget {{ a.hostname }}? It shows up again as a new display the next time it wakes."><input type="hidden" name="csrf_token" value="{{ csrf_token() }}"><button class="danger">Forget</button></form>
@@ -90,4 +110,5 @@
 {% endif %}
 <script>window.VS_DISPLAYS = {{ displays | tojson }};</script>
 <script src="{{ url_for('static', filename='displays.js') }}"></script>
+{% if displays | selectattr('kind', 'equalto', 'awtrix') | list %}<script src="{{ url_for('static', filename='awtrix.js') }}"></script>{% endif %}
 {% endblock %}

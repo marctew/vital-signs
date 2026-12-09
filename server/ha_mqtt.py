@@ -122,6 +122,8 @@ def build_messages(db, prefix):
     for agent in services.list_agents(db):
         if agent["kind"] == "eink":     # an e-ink device is one Home Assistant device, announced with its display below
             continue
+        if agent["kind"] == "awtrix":   # pixel clocks get their entities with playlists (docs/specs/awtrix.md);
+            continue                    # until then the firmware's own discovery covers them
         device = {"identifiers": [f"vitalsigns_agent_{agent['id']}"], "name": f"Vital Signs Pi {agent['hostname']}",
                   "manufacturer": "Vital Signs", "model": "Display agent", "sw_version": agent["git_sha"]}
         base = f"{BASE}/agent/{agent['id']}"
@@ -150,6 +152,8 @@ def build_messages(db, prefix):
     for d in services.list_displays(db):
         if d["kind"] == "eink":
             _eink_messages(d, playlists, content, entity, messages)
+            continue
+        if d["kind"] == "awtrix":
             continue
         device = {"identifiers": [f"vitalsigns_display_{d['id']}"], "name": f"Vital Signs {d['name']}",
                   "manufacturer": "Vital Signs", "model": f"Display {d['width']}x{d['height']}",
@@ -264,6 +268,8 @@ def handle_command(db, topic, payload):
     try:
         if kind == "display":
             display = services.get_display(db, ref)
+            if display["kind"] == "awtrix":     # nothing announced for pixel clocks yet
+                return None
             if verb == "set" and what == "screen" and payload in ("ON", "OFF") and display["kind"] != "eink":
                 services.set_power_override(db, display["id"], payload == "ON")
                 return f"{display['name']}: screen {payload.lower()}"

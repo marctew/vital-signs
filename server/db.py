@@ -182,6 +182,20 @@ CREATE TABLE IF NOT EXISTS eink_renders (
     failed_at REAL NOT NULL DEFAULT 0,
     PRIMARY KEY (display_id, key)
 );
+-- AWTRIX 3 pixel clocks (Ulanzi TC001), added by address: an agent row and one display row of kind 'awtrix'.
+-- See server/awtrix.py and docs/specs/awtrix.md.
+CREATE TABLE IF NOT EXISTS awtrix_devices (
+    agent_id INTEGER PRIMARY KEY REFERENCES agents(id) ON DELETE CASCADE,
+    host TEXT NOT NULL UNIQUE,
+    username TEXT NOT NULL DEFAULT '',
+    password TEXT NOT NULL DEFAULT '',
+    mqtt_prefix TEXT NOT NULL DEFAULT '',
+    stats TEXT NOT NULL DEFAULT '{}',
+    last_ok REAL NOT NULL DEFAULT 0,
+    last_error TEXT NOT NULL DEFAULT '',
+    failed_at REAL NOT NULL DEFAULT 0,
+    pushed TEXT NOT NULL DEFAULT '{}'
+);
 """
 
 

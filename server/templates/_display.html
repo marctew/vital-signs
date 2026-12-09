@@ -8,14 +8,22 @@
 {% endmacro %}
 
 {% macro screenshot(d) %}
+{% if d.kind == 'awtrix' %}
+<div class="matrix" data-matrix="{{ url_for('ui.awtrix_screen', display_id=d.id) }}" data-width="{{ d.width or 32 }}" data-height="{{ d.height or 8 }}">
+  <canvas aria-label="What {{ d.name }} shows now" role="img"></canvas>
+  <p class="muted js-matrix-note" hidden></p>
+</div>
+{% else %}
 <div class="shot" style="aspect-ratio: {{ d.width or 16 }} / {{ d.height or 9 }}">
   <img class="js-shot" alt="{{ 'What the panel of ' ~ d.name ~ ' shows' if d.kind == 'eink' else 'Screenshot of ' ~ d.name }}" {% if d.screenshot_url %}src="{{ d.screenshot_url }}"{% else %}hidden{% endif %}>
 </div>
+{% endif %}
 {% endmacro %}
 
 {# The buttons used many times a day. #}
 {% macro quick_actions(d) %}
-{% if d.kind == 'eink' %}
+{% if d.kind == 'awtrix' %}
+{% elif d.kind == 'eink' %}
 <div class="row">
   <form method="post" action="{{ url_for('ui.eink_refresh', display_id=d.id) }}"><input type="hidden" name="csrf_token" value="{{ csrf_token() }}"><button title="Draw the current page again; the panel changes when the device next wakes">Draw again</button></form>
 </div>

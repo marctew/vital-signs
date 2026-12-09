@@ -9,7 +9,9 @@
     <h1>{{ d.name }}</h1>
     {{ parts.badges(d) }}
   </div>
-  {% if d.kind == 'eink' %}
+  {% if d.kind == 'awtrix' %}
+  <p class="muted">{{ d.agent }} · pixel clock · {{ d.width }}×{{ d.height }} · {{ d.awtrix.host }}{% if d.awtrix.firmware %} · AWTRIX {{ d.awtrix.firmware }}{% endif %}</p>
+  {% elif d.kind == 'eink' %}
   <p class="muted">{{ d.agent }} · {{ d.eink.model_name }} · {{ d.width }}×{{ d.height }} {{ d.orientation }} · firmware {{ d.eink.firmware or 'unknown' }} · ID {{ d.eink.friendly_id }}</p>
   {% else %}
   <p class="muted">{{ d.agent }} · {{ d.connector }} · {{ d.width }}×{{ d.height }} {{ d.orientation }} · agent {{ d.agent_sha }}</p>
@@ -20,6 +22,12 @@
       {{ parts.screenshot(d) }}
       <p>Showing: <span class="js-current">—</span></p>
       <ul class="errors js-errors"></ul>
+      {% if d.kind == 'awtrix' %}
+      <dl class="facts">
+        {% for f in d.awtrix.readings %}<dt>{{ f.label }}</dt><dd {% if f.warn %}class="warn"{% endif %}>{{ f.value }}</dd>{% endfor %}
+      </dl>
+      <p class="muted">The picture is read from the clock about once a second while this page is open. "Showing" is the app the clock says is on its matrix.</p>
+      {% endif %}
       {% if d.kind == 'eink' %}
       {{ parts.eink_facts(d) }}
       <p class="muted">The picture is the one last sent to the panel. An e-ink display only changes when it wakes, so anything you set here appears at its next check-in.</p>
@@ -33,6 +41,21 @@
       <p>Screen forced <strong>{{ d.power_override }}</strong> until the next scheduled change{% if not d.power_schedules %} (none scheduled, so until you resume){% endif %}.</p>
       {% endif %}
 
+      {% if d.kind == 'awtrix' %}
+      <h2>Pixel clock</h2>
+      <p class="muted">Playlists, schedules and Control Room alerts for pixel clocks are the next step (<code>docs/specs/awtrix.md</code>). For now, use the test panel below to try the clock's own API by hand.</p>
+      <form method="post" action="{{ url_for('ui.awtrix_settings', display_id=d.id) }}" class="stack"><input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
+        <label>Name <input name="name" value="{{ d.agent | replace('awtrix-', '', 1) }}" required maxlength="24" pattern="[a-z0-9][a-z0-9-]*"></label>
+        <label>Address <input name="host" value="{{ d.awtrix.host }}" required></label>
+        <label>MQTT prefix <input name="mqtt_prefix" value="{{ d.awtrix.mqtt_prefix }}" placeholder="awtrix_desk"></label>
+        <label>Username <input name="username" value="{{ d.awtrix.username }}" autocomplete="off"></label>
+        <label>Password <input name="password" type="password" autocomplete="new-password" placeholder="{{ 'unchanged' if d.awtrix.has_password else '' }}"></label>
+        {% if d.awtrix.has_password %}<label class="check"><input type="checkbox" name="clear_password"> No password</label>{% endif %}
+        <div class="row"><button class="primary">Save</button></div>
+      </form>
+      <form method="post" action="{{ url_for('ui.delete_agent', agent_id=d.agent_id) }}" class="row"
+            data-confirm="Forget {{ d.agent }}? Apps already on the clock stay there until it restarts; clear test apps first if you want them gone."><input type="hidden" name="csrf_token" value="{{ csrf_token() }}"><button class="danger">Forget {{ d.agent }}</button></form>
+      {% else %}
       <h2>Content</h2>
       <form method="post" action="{{ url_for('ui.assign', display_id=d.id) }}" class="row"><input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
         <label>Playlist
@@ -178,12 +201,14 @@
         <button class="primary">Set</button>
       </form>
       {% endif %}
-      {% if not d.online %}
+      {% endif %}
+      {% if not d.online and d.kind != 'awtrix' %}
       <form method="post" action="{{ url_for('ui.delete_agent', agent_id=d.agent_id) }}" class="row"
             data-confirm="Forget {{ d.agent }} and all of its displays?"><input type="hidden" name="csrf_token" value="{{ csrf_token() }}"><button class="danger">Forget {{ d.agent }}{{ '' if d.kind == 'eink' else ' and its displays' }}</button></form>
       {% endif %}
     </div>
   </div>
+  {% if d.kind == 'awtrix' %}{% include "_awtrix_test.html" %}{% endif %}
   {% if d.kind == 'eink' %}
   <section class="battery" data-battery="/api/v1/displays/{{ d.id }}/battery" data-days="7">
     <div class="row spread">
@@ -218,4 +243,5 @@
 <script src="{{ url_for('static', filename='charts.js') }}"></script>
 {% endif %}
 <script src="{{ url_for('static', filename='displays.js') }}"></script>
+{% if d.kind == 'awtrix' %}<script src="{{ url_for('static', filename='awtrix.js') }}"></script>{% endif %}
 {% endblock %}

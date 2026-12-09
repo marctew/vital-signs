@@ -181,3 +181,23 @@ fieldset.cameras { display: flex; flex-direction: column; gap: 6px; }
 .battery-stats .stat-sub { white-space: normal; }
 .battery-chart { height: 280px; }
 .battery-chart .empty { height: 100%; padding: 24px; }
+
+/* Pixel clocks (docs/specs/awtrix.md): the live view and the test panel. */
+.matrix { margin: 12px auto; padding: 8px; background: #000; border-radius: var(--r-sm); max-width: 100%; }
+.matrix canvas { display: block; margin: 0 auto; max-width: 100%; }
+.matrix .muted { margin: 8px 0 0; text-align: center; }
+.add-clock { margin-bottom: 16px; }
+.add-clock summary { cursor: pointer; font-weight: 600; }
+.add-clock[open] summary { margin-bottom: 8px; }
+.awtrix-test { margin-top: 24px; }
+.awtrix-grid { display: grid; grid-template-columns: repeat(auto-fill, minmax(340px, 1fr)); gap: 16px; align-items: start; }
+.awtrix-grid h3 { margin: 0; }
+.awtrix-grid .stack { max-width: none; }
+.awtrix-grid textarea { font-family: var(--mono); }
+.checklist { margin: 0; padding-left: 20px; display: grid; gap: 6px; }
+.awtrix-log { list-style: none; margin: 8px 0 0; padding: 0; display: grid; gap: 8px; max-height: 480px; overflow: auto; }
+.awtrix-log li { padding: 8px 12px; border-left: 3px solid rgb(var(--border)); background: rgb(var(--surface-2));
+  border-radius: var(--r-sm); font-family: var(--mono); font-size: 13px; }
+.awtrix-log li.ok { border-left-color: rgb(var(--success)); }
+.awtrix-log li.bad { border-left-color: rgb(var(--danger)); }
+.awtrix-log pre { margin: 6px 0 0; white-space: pre-wrap; word-break: break-word; color: rgb(var(--muted)); }

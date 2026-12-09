@@ -13,7 +13,8 @@ conf = importlib.util.module_from_spec(spec)
 spec.loader.exec_module(conf)
 
 
-@pytest.mark.parametrize("path", ["/api/agent/poll", "/api/agent/screenshot", "/api/module/12/data", "/healthz"])
+@pytest.mark.parametrize("path", ["/api/agent/poll", "/api/agent/screenshot", "/api/module/12/data", "/healthz",
+                                  "/displays/3/awtrix/screen"])
 def test_polls_that_went_well_are_left_out(path):
     assert conf.is_quiet(path, "200 OK")
     assert conf.is_quiet(path, 204)

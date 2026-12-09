@@ -5,7 +5,8 @@ visitor's address (%(client)s): the CF-Connecting-IP header only when the peer i
 server/auth.py's from_tunnel_peer()), otherwise the peer again, so a LAN client can't put a made-up address in the log.
 
 Polls stay out of the access log. The desk Pi polls every 2 seconds and each module page fetches its data
-on a timer, so they were about 40,000 lines a day and buried everything else. Only answers that went well
+on a timer, so they were about 40,000 lines a day and buried everything else (a pixel clock's live view is one
+too). Only answers that went well
 are left out: a poll that fails (4xx or 5xx) is still logged."""
 
 import os
@@ -13,7 +14,7 @@ import re
 
 from gunicorn.glogging import Logger
 
-QUIET = re.compile(r"^/(api/agent/(poll|screenshot)|api/module/\d+/data|healthz)$")
+QUIET = re.compile(r"^/(api/agent/(poll|screenshot)|api/module/\d+/data|displays/\d+/awtrix/screen|healthz)$")
 
 # The same setting and default as server/auth.py's tunnel_peer(); this file doesn't import the app.
 DEFAULT_TUNNEL_PEER = "192.168.4.122"     # cloudflared on LXC 702

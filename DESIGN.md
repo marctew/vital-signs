@@ -226,6 +226,13 @@ Added on 2026-11-17. Spec, with what changed while building it: `docs/specs/trmn
 - **Overrides can name a content item**, for every kind of display. The item brings its zoom and CSS.
 - **A chart library.** The battery chart is the admin UI's first chart. Per `DESIGN-SPEC.md` 11 it is Apache ECharts with the shared theme; the pinned file is kept in `server/static/vendor/` (see `VERSIONS` there), since this app has no build step to fetch it.
 
+### Pixel clocks (AWTRIX)
+
+Started on 2026-12-09. Spec: `docs/specs/awtrix.md`.
+
+- **A third kind of display.** An AWTRIX 3 clock is an agent with one display of `kind = 'awtrix'`, added by its address (the firmware never calls in). The server calls the clock's HTTP API from `server/awtrix.py`; a background thread reads its stats.
+- **Built so far:** adding and forgetting a clock, its readings, a live view of its matrix (`/api/screen`), and a test panel for trying the firmware's API by hand. Playlists, glances and Control Room alerts are the spec's next steps.
+
 ### Data model additions
 
-`power_schedules` (named periods), `display_schedules` (screen power), `playlist_rules` (playlists by time), `split_panes` (grid placement, `autohide`, `fallback_id`), and on `content_items`: `kind` (`url`, `split` or `module`), `module` and `config`. For e-ink: `eink_devices`, `eink_logs`, `eink_renders`, `displays.kind`, `overrides.content_id`, and on `content_items`: `eink_ready`, `eink_dither`, `eink_refresh`. Older databases are upgraded on start by `server/db.py`.
+`power_schedules` (named periods), `display_schedules` (screen power), `playlist_rules` (playlists by time), `split_panes` (grid placement, `autohide`, `fallback_id`), and on `content_items`: `kind` (`url`, `split` or `module`), `module` and `config`. For e-ink: `eink_devices`, `eink_logs`, `eink_renders`, `displays.kind`, `overrides.content_id`, and on `content_items`: `eink_ready`, `eink_dither`, `eink_refresh`. For pixel clocks: `awtrix_devices`. Older databases are upgraded on start by `server/db.py`.

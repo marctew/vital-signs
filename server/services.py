@@ -88,6 +88,9 @@ def _display_dict(db, row, now):
     if row["kind"] == "eink":
         from . import eink      # eink imports this module
         d.update(eink.display_fields(db, row, now))
+    elif row["kind"] == "awtrix":
+        from . import awtrix    # awtrix imports this module
+        d.update(awtrix.display_fields(db, row, now))
     return d
 
 
@@ -269,6 +272,11 @@ def list_agents(db):
         if device is not None:      # an e-ink device: no agent software, so no version to drift and its own readings
             agent.update(kind="eink", online=eink.is_online(device, now), version_drift=False,
                          facts=eink.device_facts(db, row["id"]))
+        clock = db.execute("SELECT * FROM awtrix_devices WHERE agent_id = ?", (row["id"],)).fetchone()
+        if clock is not None:       # a pixel clock: firmware we call, not an agent that polls
+            from . import awtrix
+            agent.update(kind="awtrix", online=awtrix.is_online(clock, now), version_drift=False,
+                         facts=awtrix.device_facts(db, row["id"]))
         agents.append(agent)
     return agents
 

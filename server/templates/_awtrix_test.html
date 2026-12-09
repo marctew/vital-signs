@@ -1,0 +1,133 @@
+{# The pixel clock's test panel: the firmware's own API calls, by hand. Driven by static/awtrix.js. #}
+<section class="awtrix-test" data-awtrix-test="{{ url_for('ui.awtrix_test', display_id=d.id) }}" data-awtrix-clear="{{ url_for('ui.awtrix_clear', display_id=d.id) }}">
+  <div class="row spread">
+    <h2>Test panel</h2>
+    <button type="button" class="danger" data-awtrix-clear-button title="Delete every app this panel pushed to the clock">Clear test apps</button>
+  </div>
+  <p class="muted">Each button sends one call to the clock and shows exactly what went and what came back in the log. Nothing here is kept: the clock forgets custom apps and notifications when it restarts.</p>
+
+  <div class="awtrix-grid">
+    <form class="card stack" data-awtrix>
+      <h3>Custom app</h3>
+      <p class="muted help">An app in the clock's own rotation. Pushing the same name again replaces it.</p>
+      <div class="row">
+        <label>Name <input name="name" value="vstest" maxlength="24" class="narrow"></label>
+        <label class="grow">Text <input name="text" value="Hello" maxlength="200"></label>
+      </div>
+      <div class="row">
+        <label>Icon <input name="icon" placeholder="file name or ID" class="narrow"></label>
+        <label>Colour <input name="color" type="color" value="#ffffff"></label>
+        <label>Position <input name="pos" type="number" min="0" max="100" class="narrow"></label>
+        <label>Seconds on screen <input name="duration" type="number" min="1" max="3600" class="narrow"></label>
+      </div>
+      <div class="row">
+        <label>Progress % <input name="progress" type="number" min="0" max="100" class="narrow"></label>
+        <label>Bar <input name="progressC" type="color" value="#00ff00"></label>
+        <label>Bar background <input name="progressBC" type="color" value="#202020"></label>
+      </div>
+      <div class="row">
+        <label>Lifetime (s) <input name="lifetime" type="number" min="1" max="86400" class="narrow"></label>
+        <label>When it runs out
+          <select name="lifetimeMode"><option value="">firmware default</option><option value="0">delete the app</option><option value="1">mark it stale</option></select>
+        </label>
+      </div>
+      <div class="row">
+        <label class="check"><input type="checkbox" name="noScroll"> Don't scroll</label>
+        <label class="check"><input type="checkbox" name="center"> Centre</label>
+      </div>
+      <div class="row">
+        <button class="primary" name="action" value="app">Push app</button>
+        <button name="action" value="delete_app">Delete app</button>
+        <button name="action" value="switch" title="Jump to the app with this name">Show it now</button>
+      </div>
+    </form>
+
+    <form class="card stack" data-awtrix>
+      <h3>Notification</h3>
+      <p class="muted help">Interrupts the rotation. Held ones stay until dismissed (on the clock, the middle button).</p>
+      <label>Text <input name="text" value="Test alert" maxlength="200"></label>
+      <div class="row">
+        <label>Icon <input name="icon" placeholder="file name or ID" class="narrow"></label>
+        <label>Colour <input name="color" type="color" value="#ff3b30"></label>
+        <label>Seconds <input name="duration" type="number" min="1" max="3600" class="narrow"></label>
+        <label>Progress % <input name="progress" type="number" min="0" max="100" class="narrow"></label>
+      </div>
+      <div class="row">
+        <label class="check"><input type="checkbox" name="hold"> Hold until dismissed</label>
+        <label class="check"><input type="checkbox" name="no_stack"> Replace the one showing</label>
+        <label class="check"><input type="checkbox" name="wakeup"> Wake the screen</label>
+      </div>
+      <label>Tune (RTTTL) <input name="rtttl" placeholder="alert:d=8,o=6,b=180:c,e,g"></label>
+      <div class="row">
+        <button class="primary" name="action" value="notify">Send</button>
+        <button name="action" value="dismiss">Dismiss</button>
+      </div>
+    </form>
+
+    <form class="card stack" data-awtrix>
+      <h3>Indicators</h3>
+      <p class="muted help">The three corner pixels. For Control Room: 1 means something is open.</p>
+      <div class="row">
+        <label>Which <select name="indicator"><option>1</option><option>2</option><option>3</option></select></label>
+        <label>Colour <input name="color" type="color" value="#ff0000"></label>
+        <label>Blink (ms) <input name="blink" type="number" min="0" max="10000" class="narrow"></label>
+        <label>Fade (ms) <input name="fade" type="number" min="0" max="10000" class="narrow"></label>
+      </div>
+      <div class="row">
+        <button class="primary" name="action" value="indicator">Set</button>
+        <button name="action" value="indicator" data-extra="off">Off</button>
+      </div>
+    </form>
+
+    <form class="card stack" data-awtrix>
+      <h3>Clock</h3>
+      <p class="muted help">The firmware's built-in apps, the screen, and moving through the rotation.</p>
+      <div class="row">
+        {% for key, label in builtin_apps %}<label class="check"><input type="checkbox" name="{{ key }}" {% if key == 'TIM' %}checked{% endif %}> {{ label }}</label>{% endfor %}
+      </div>
+      <div class="row"><button name="action" value="builtin">Set built-in apps</button></div>
+      <div class="row">
+        <button name="action" value="previousapp">◀ Previous app</button>
+        <button name="action" value="nextapp">Next app ▶</button>
+        <button name="action" value="power" data-extra="on">Screen on</button>
+        <button name="action" value="power" data-extra="off">Screen off</button>
+      </div>
+      <div class="row">
+        <button name="action" value="stats">Stats</button>
+        <button name="action" value="loop" title="The apps in the rotation">Loop</button>
+        <button name="action" value="effects">Effects</button>
+        <button name="action" value="transitions">Transitions</button>
+      </div>
+    </form>
+
+    <form class="card stack" data-awtrix>
+      <h3>Any API call</h3>
+      <p class="muted help">For anything the forms don't cover. Only the clock's <code>/api/…</code> paths are allowed.</p>
+      <div class="row">
+        <label>Method <select name="method"><option>GET</option><option>POST</option></select></label>
+        <label class="grow">Path <input name="path" placeholder="custom?name=vstest" value="stats"></label>
+      </div>
+      <label>JSON body (POST) <textarea name="body" rows="4" placeholder='{"text": "Hi", "color": "#00FF00"}'></textarea></label>
+      <div class="row"><button class="primary" name="action" value="raw">Send</button></div>
+    </form>
+
+    <div class="card stack">
+      <h3>Things to check on this clock</h3>
+      <p class="muted help">From the spec's "Verify on device" list. Write what you find in <code>docs/on-device-verification.md</code>.</p>
+      <ol class="checklist">
+        <li>Firmware version, and whether Stats reports the matrix size.</li>
+        <li>Position, seconds on screen and lifetime on a custom app; what "mark it stale" looks like.</li>
+        <li>Do custom apps survive a restart of the clock?</li>
+        <li>A held notification sent again with "Replace the one showing": does it change in place, without a flash or sound?</li>
+        <li>Button topics on MQTT: press each button with an MQTT client watching <code>{{ d.awtrix.mqtt_prefix or '&lt;prefix&gt;' }}/stats/#</code>.</li>
+        <li>How many characters fit beside an icon before it scrolls?</li>
+        <li>How icons get onto the clock, and what format and size it wants.</li>
+        <li>Does turning Time on and off take effect without a restart?</li>
+        <li>With a username and password set on the clock, does every call still work?</li>
+      </ol>
+    </div>
+  </div>
+
+  <h3>Log</h3>
+  <ol class="awtrix-log" data-awtrix-log reversed><li class="muted">Nothing sent yet.</li></ol>
+</section>

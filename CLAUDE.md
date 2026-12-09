@@ -12,6 +12,7 @@ Public at https://vitalsigns.marctew.co.uk through the Cloudflare tunnel (cloudf
 
 - `server/` Flask + SQLite (plain `sqlite3`, schema in `server/db.py`), server-rendered Jinja templates, vanilla JS. No build step, no ORM.
 - `server/device_api.py` and `server/eink.py`: TRMNL e-ink displays. The device calls the first; the second decides what it shows, when it wakes, and draws the pictures in a headless Chromium (the renderer thread, started like the Home Assistant bridge). Spec: `docs/specs/trmnl-eink.md`.
+- `server/awtrix.py`: AWTRIX pixel clocks (Ulanzi TC001). The server calls each clock's HTTP API (`_http`, faked in tests); a thread reads their stats. So far: add by address, live view and a test panel on the display page (`templates/_awtrix_test.html`, `static/awtrix.js`). Spec: `docs/specs/awtrix.md`.
 - `agent/` Pi-side agent. `player.py` is one thread per display and the only code that talks to Chromium (over CDP, `cdp.py`). `browser.py` launches and places the window. `outputs.py` reads `wlr-randr` and renders kanshi / labwc config.
 - `shared/` `protocol.py` (PROTOCOL_VERSION) and `API.md`, the contract both sides follow.
 - `pages/` local pages. Folders starting with `_` are shared assets, not pages. A folder with a `module.json` is a module: a configurable page whose per-item options live in `content_items.config`, with data fetched by `server/modules.py`.

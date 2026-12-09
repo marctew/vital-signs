@@ -4,6 +4,16 @@ Make an AWTRIX 3 pixel clock a display in Vital Signs. It shows playlists, overr
 
 Read `CLAUDE.md`, `DESIGN.md` and `docs/specs/trmnl-eink.md` first. This is the third kind of display and follows the e-ink pattern: a device that isn't a Pi, driven by a thread in the server. It changes nothing in the Pi agent, the agent protocol or the e-ink code, beyond sharing the "what should be showing" logic.
 
+## Changed during the build
+
+Building started on 2026-12-09 with a first slice of phase 1, so the clock could be tried before the playlist engine is written. The code is the reference.
+
+- **Built:** `awtrix_devices` (only the columns that slice needs: address, login, MQTT prefix, stats, `last_ok`, `last_error`, `failed_at`, `pushed`), adding and forgetting a clock, renaming it and changing its address or login, its readings on the dashboard and display page, the stats thread (`awtrix.Poller`, every 30 seconds, leaving a clock that failed alone for 30), and Home Assistant announcing nothing for clocks yet.
+- **Live view.** The dashboard card and display page draw the matrix from `GET /api/screen` (the firmware's list of pixel colours), about once a second on the display page and every 3 seconds on the dashboard, only while the page is visible. This replaces the "drawing of the last pushed body" idea in Admin UI: it shows what the clock really shows, built-in apps included. Verify that `/api/screen` behaves as assumed.
+- **Test panel** on the display page: custom app, notification, indicators, built-in apps, screen power, previous/next/switch, stats/loop/effects/transitions, and any `/api/…` call (paths checked against a list; never anything else on the device). Each call is logged with what was sent and the reply. Apps it creates are kept in `pushed` so **Clear test apps** can delete them.
+- **The password is stored in `awtrix_devices`**, in the database under the data folder, not in the settings table. Revisit if the settings page gains a secrets store.
+- **Not built yet:** everything else in phase 1 (the push loop, playlists, rules, overrides, power schedules, glances, icons, Home Assistant entities, button topics), and phases 2 and 3.
+
 ## Why
 
 Marc has two Ulanzi TC001s. One is already on AWTRIX 3 and sits in a 3D-printed desk stand. It used to be fed by n8n and never showed anything useful. The other is new. Two jobs are wanted:

@@ -4,11 +4,12 @@ import re
 from datetime import datetime
 from pathlib import Path
 
-from flask import Blueprint, abort, current_app, flash, redirect, render_template, request, send_file, url_for
+from flask import (Blueprint, abort, current_app, flash, jsonify, redirect, render_template, request, send_file,
+                   url_for)
 
 from shared.protocol import start_update
 
-from . import auth, eink, ha_mqtt, localpages, modules, services
+from . import auth, awtrix, eink, ha_mqtt, localpages, modules, services
 from .db import get_db
 
 bp = Blueprint("ui", __name__)
@@ -72,7 +73,8 @@ def display(display_id):
     return render_template("display.html", d=d, displays=services.list_displays(db),
                            schedules=services.list_schedules(db),
                            playlists=services.list_playlists(db), content=content,
-                           device_logs=eink.recent_logs(db, device["id"]) if device else [])
+                           device_logs=eink.recent_logs(db, device["id"]) if device else [],
+                           builtin_apps=awtrix.BUILTIN_APPS)
 
 
 def _back(display_id):
@@ -215,6 +217,52 @@ def eink_picture(display_id):
     if path is None:
         abort(404)
     return send_file(path, mimetype="image/png", max_age=0)
+
+
+# --- pixel clocks (docs/specs/awtrix.md) -------------------------------------------------
+
+@bp.post("/awtrix/add")
+def awtrix_add():
+    f = request.form
+    display_id = awtrix.add(get_db(), f.get("name"), f.get("host"), f.get("username"), f.get("password"),
+                            f.get("mqtt_prefix"))
+    flash("Added. Use the test panel below to try things on the clock.", "ok")
+    return redirect(url_for("ui.display", display_id=display_id))
+
+
+@bp.post("/displays/<int:display_id>/awtrix")
+def awtrix_settings(display_id):
+    db = get_db()
+    awtrix.save_settings(db, services.get_display(db, display_id)["id"], request.form)
+    flash("Saved.", "ok")
+    return _back(display_id)
+
+
+def _awtrix_json(work):
+    """Run a test-panel call and answer JSON either way, so the panel's log shows failures as well as replies."""
+    try:
+        return jsonify(work())
+    except services.ServiceError as e:
+        return jsonify({"ok": False, "error": str(e)}), e.status
+
+
+@bp.post("/displays/<int:display_id>/awtrix/test")
+def awtrix_test(display_id):
+    form = request.get_json(silent=True) or request.form
+    return _awtrix_json(lambda: awtrix.run_test(get_db(), display_id, form))
+
+
+@bp.post("/displays/<int:display_id>/awtrix/clear")
+def awtrix_clear(display_id):
+    return _awtrix_json(lambda: {"ok": True, "cleared": awtrix.clear_test_apps(get_db(), display_id)})
+
+
+@bp.get("/displays/<int:display_id>/awtrix/screen")
+def awtrix_screen(display_id):
+    db = get_db()
+    d = services.get_display(db, display_id)
+    return _awtrix_json(lambda: {"ok": True, "width": d["width"], "height": d["height"],
+                                 "pixels": awtrix.screen(db, display_id)})
 
 
 _URL_IN_TEXT = re.compile(r"https?://[^\s<>\"']+")

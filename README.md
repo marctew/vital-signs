@@ -134,6 +134,12 @@ script:
 
 Check the entity id in Home Assistant; it follows the device's name. An alert is the same call from an automation. Naming a content item also works for the Pi's screens.
 
+### Pixel clocks (AWTRIX)
+
+An Ulanzi TC001, or another clock running [AWTRIX 3](https://blueforcer.github.io/awtrix3), is added by address: **Add a pixel clock** on the Displays page, with a short name (`desk`), its IP address and, if set on the clock, its username, password and MQTT prefix. The server checks the clock answers before adding it, then reads its stats every 30 seconds.
+
+So far a clock has a live view of its matrix and a **test panel** on its display page, which sends the firmware's own API calls by hand (custom apps, notifications, indicators, built-in apps, screen power, any `/api/…` call) and logs what went and what came back. Playlists, glances and Control Room alerts come next: see `docs/specs/awtrix.md`.
+
 ### Send to screen
 
 The **Send** page puts any web address on a display for a set time. It has a bookmark button for computers (click it on any page to send that page) and works from a phone's browser. Opened over `https://` and installed as an app on Android, Vital Signs also appears in the Share menu.
