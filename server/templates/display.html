@@ -183,6 +183,25 @@
         <label>Username <input name="username" value="{{ d.awtrix.username }}" autocomplete="off"></label>
         <label>Password <input name="password" type="password" autocomplete="new-password" placeholder="{{ 'unchanged' if d.awtrix.has_password else '' }}"></label>
         {% if d.awtrix.has_password %}<label class="check"><input type="checkbox" name="clear_password"> No password</label>{% endif %}
+        <fieldset class="cameras">
+          <legend>Brightness</legend>
+          <label>While its screen schedules are on
+            <select name="brightness_mode">
+              <option value="" {% if not d.awtrix.brightness_mode %}selected{% endif %}>As set on the clock</option>
+              <option value="auto" {% if d.awtrix.brightness_mode == 'auto' %}selected{% endif %}>Automatic, from its light sensor</option>
+              <option value="fixed" {% if d.awtrix.brightness_mode == 'fixed' %}selected{% endif %}>A set level</option>
+            </select>
+          </label>
+          <label>Level (%) <input name="brightness" type="number" min="1" max="100" value="{{ d.awtrix.brightness }}" class="narrow"></label>
+          <label>Outside its screen schedules
+            <select name="night_mode">
+              <option value="off" {% if d.awtrix.night_mode != 'dim' %}selected{% endif %}>Turn the matrix off</option>
+              <option value="dim" {% if d.awtrix.night_mode == 'dim' %}selected{% endif %}>Dim it and keep showing</option>
+            </select>
+          </label>
+          <label>Night level (%) <input name="night_brightness" type="number" min="1" max="100" value="{{ d.awtrix.night_brightness }}" class="narrow"></label>
+          <p class="muted help">The level is used with "A set level"; the night level while dimmed. Times come from the Screen power schedules above: with none ticked the clock is always in its daytime setting. The Screen off button still turns the matrix off. Home Assistant's own light entity for the clock also sets brightness; use one or the other.</p>
+        </fieldset>
         <div class="row"><button class="primary">Save</button></div>
       </form>
       <form method="post" action="{{ url_for('ui.delete_agent', agent_id=d.agent_id) }}" class="row"

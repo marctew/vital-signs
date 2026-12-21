@@ -194,7 +194,11 @@ CREATE TABLE IF NOT EXISTS awtrix_devices (
     last_ok REAL NOT NULL DEFAULT 0,
     last_error TEXT NOT NULL DEFAULT '',
     failed_at REAL NOT NULL DEFAULT 0,
-    pushed TEXT NOT NULL DEFAULT '{}'
+    pushed TEXT NOT NULL DEFAULT '{}',
+    brightness_mode TEXT NOT NULL DEFAULT '',
+    brightness INTEGER NOT NULL DEFAULT 50,
+    night_mode TEXT NOT NULL DEFAULT 'off',
+    night_brightness INTEGER NOT NULL DEFAULT 5
 );
 """
 
@@ -276,6 +280,11 @@ def migrate(conn):
             conn.execute(f"ALTER TABLE eink_devices ADD COLUMN inset_{side} INTEGER NOT NULL DEFAULT 0")
     if "min_text_px" not in {row["name"] for row in conn.execute("PRAGMA table_info(eink_devices)")}:
         conn.execute("ALTER TABLE eink_devices ADD COLUMN min_text_px INTEGER NOT NULL DEFAULT 14")
+    if "brightness_mode" not in {row["name"] for row in conn.execute("PRAGMA table_info(awtrix_devices)")}:
+        conn.execute("ALTER TABLE awtrix_devices ADD COLUMN brightness_mode TEXT NOT NULL DEFAULT ''")
+        conn.execute("ALTER TABLE awtrix_devices ADD COLUMN brightness INTEGER NOT NULL DEFAULT 50")
+        conn.execute("ALTER TABLE awtrix_devices ADD COLUMN night_mode TEXT NOT NULL DEFAULT 'off'")
+        conn.execute("ALTER TABLE awtrix_devices ADD COLUMN night_brightness INTEGER NOT NULL DEFAULT 5")
     if "content_id" not in {row["name"] for row in conn.execute("PRAGMA table_info(overrides)")}:
         conn.execute("ALTER TABLE overrides ADD COLUMN content_id INTEGER REFERENCES content_items(id) ON DELETE CASCADE")
 

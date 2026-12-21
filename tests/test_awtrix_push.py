@@ -254,3 +254,86 @@ def test_ha_sensors_glance_colours_by_the_tiles_limits():
     assert [p["text"] for p in pages] == ["Agile 31.3p", "Battery 12%", "Door Open", "Gone Unavailable"]
     assert [p["color"] for p in pages] == [glances.COLOURS[c] for c in ("bad", "bad", "ok", "dim")]
     assert "icon" in pages[0] and "icon" not in pages[1]
+
+
+# --- brightness ----------------------------------------------------------------------
+
+def settings(server, did, **form):
+    base = {"name": "desk", "host": "192.168.4.150"}
+    return server.post(f"/displays/{did}/awtrix", **{**base, **form})
+
+
+def mornings_only(server, did):
+    server.post("/schedules", name="Mornings", on="06:00", off="09:00", days=[str(d) for d in range(7)])
+    with server.db() as db:
+        schedule = db.execute("SELECT id FROM power_schedules").fetchone()[0]
+    server.post(f"/displays/{did}/power", schedule_ids=[str(schedule)])
+
+
+def test_brightness_is_left_alone_until_chosen(server, clock, ready):
+    run(server)
+    assert posts(clock, "settings") == []
+
+
+def test_a_set_level_or_automatic_is_sent_once(server, clock, ready):
+    settings(server, ready, brightness_mode="fixed", brightness="40")
+    now = time.time()
+    run(server, now)
+    run(server, now + 2)
+    assert [c["body"] for c in posts(clock, "settings")] == [{"ABRI": False, "BRI": 102}]
+    settings(server, ready, brightness_mode="auto", brightness="40")
+    run(server, now + 4)
+    assert posts(clock, "settings")[-1]["body"] == {"ABRI": True}
+
+
+def test_night_dimming_keeps_the_matrix_on_outside_its_schedules(server, clock, ready):
+    mornings_only(server, ready)
+    settings(server, ready, brightness_mode="auto", night_mode="dim", night_brightness="4")
+    noon = datetime.now().replace(hour=12, minute=0).timestamp()
+    run(server, noon)
+    assert posts(clock, "settings")[-1]["body"] == {"ABRI": False, "BRI": 10}
+    assert posts(clock, "power")[-1]["body"] == {"power": True}
+    d = services.get_display(database.connect(str(server.data_dir / "vitalsigns.db")), ready)
+    assert d["screen_on"]
+    run(server, datetime.now().replace(hour=7, minute=0).timestamp())         # back inside the schedule
+    assert posts(clock, "settings")[-1]["body"] == {"ABRI": True}
+
+
+def test_screen_off_still_turns_a_dimmed_clock_off(server, clock, ready):
+    mornings_only(server, ready)
+    settings(server, ready, brightness_mode="fixed", brightness="60", night_mode="dim", night_brightness="5")
+    noon = datetime.now().replace(hour=12, minute=0).timestamp()
+    run(server, noon)
+    server.post(f"/displays/{ready}/power/override", state="off")
+    run(server, noon + 60)
+    assert posts(clock, "power")[-1]["body"] == {"power": False}
+
+
+def test_night_dimming_needs_a_daytime_setting(server, clock, ready):
+    page = settings(server, ready, brightness_mode="", night_mode="dim").get_data(as_text=True)
+    assert "needs a daytime brightness" in page
+    assert device(server)["night_mode"] == "off"
+    page = settings(server, ready, brightness_mode="fixed", brightness="150").get_data(as_text=True)
+    assert "between 1 and 100" in page
+
+
+def test_brightness_settings_show_on_the_page(server, clock, ready):
+    settings(server, ready, brightness_mode="fixed", brightness="35", night_mode="dim", night_brightness="3")
+    page = server.client.get(f"/displays/{ready}").get_data(as_text=True)
+    assert 'value="35"' in page and 'value="3"' in page and "Dim it and keep showing" in page
+
+
+def test_an_older_clock_table_gets_the_brightness_columns(tmp_path):
+    import sqlite3
+    path = tmp_path / "old.db"
+    conn = sqlite3.connect(path)
+    conn.execute("CREATE TABLE awtrix_devices (agent_id INTEGER PRIMARY KEY, host TEXT NOT NULL UNIQUE,"
+                 " pushed TEXT NOT NULL DEFAULT '{}')")
+    conn.execute("INSERT INTO awtrix_devices (agent_id, host) VALUES (1, '1.2.3.4')")
+    conn.commit()
+    conn.close()
+    conn = database.connect(str(path))
+    conn.executescript(database.SCHEMA)
+    database.migrate(conn)
+    row = conn.execute("SELECT brightness_mode, brightness, night_mode, night_brightness FROM awtrix_devices").fetchone()
+    assert tuple(row) == ("", 50, "off", 5)

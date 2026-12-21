@@ -29,6 +29,7 @@ STATS_SECONDS = 30          # how often the background thread reads each clock's
 SKIP_SECONDS = 30           # after a failed call, leave that clock alone this long
 REPUSH_SECONDS = 600        # send unchanged apps again this often, in case the clock lost them unnoticed
 MIN_PAGE_SECONDS = 4        # a playlist item's time is shared between its glance's pages, but not below this
+BRIGHTNESS_MODES = ("", "auto", "fixed")     # "" leaves brightness as the clock has it
 APP_NAME = re.compile(r"^vs(\d+)(?:_\d+)?$")
 DEFAULT_SIZE = (32, 8)
 BUILTIN_APPS = (("TIM", "Time"), ("DAT", "Date"), ("HUM", "Humidity"), ("TEMP", "Temperature"), ("BAT", "Battery"))
@@ -201,8 +202,19 @@ def save_settings(db, display_id, form):
     username = (form.get("username") or "").strip()
     # The password box is left empty to keep the stored password; ticking "no password" clears it.
     password = "" if form.get("clear_password") or not username else (form.get("password") or dev["password"])
-    db.execute("UPDATE awtrix_devices SET host = ?, username = ?, password = ?, mqtt_prefix = ? WHERE agent_id = ?",
-               (host, username, password, prefix, dev["agent_id"]))
+    mode = form.get("brightness_mode", dev["brightness_mode"])
+    if mode not in BRIGHTNESS_MODES:
+        raise ServiceError("Brightness is automatic, a set level, or as the clock has it")
+    night = form.get("night_mode", dev["night_mode"])
+    if night not in ("off", "dim"):
+        raise ServiceError("Outside its schedules the matrix is either off or dimmed")
+    if night == "dim" and not mode:
+        raise ServiceError("Night dimming needs a daytime brightness to go back to: choose automatic or a level")
+    level = _number(form.get("brightness"), 1, 100, "Brightness") or dev["brightness"]
+    night_level = _number(form.get("night_brightness"), 1, 100, "Night brightness") or dev["night_brightness"]
+    db.execute("UPDATE awtrix_devices SET host = ?, username = ?, password = ?, mqtt_prefix = ?, brightness_mode = ?,"
+               " brightness = ?, night_mode = ?, night_brightness = ? WHERE agent_id = ?",
+               (host, username, password, prefix, mode, level, night, night_level, dev["agent_id"]))
     db.execute("UPDATE agents SET hostname = ? WHERE id = ?", (hostname, dev["agent_id"]))
     db.commit()
 
@@ -282,6 +294,8 @@ def display_fields(db, row, now):
         "awtrix": {
             "host": dev["host"], "username": dev["username"], "has_password": bool(dev["password"]),
             "mqtt_prefix": dev["mqtt_prefix"], "firmware": stats.get("version", ""), "app": app or "",
+            "brightness_mode": dev["brightness_mode"], "brightness": dev["brightness"],
+            "night_mode": dev["night_mode"], "night_brightness": dev["night_brightness"],
             "last_ok": dev["last_ok"], "last_error": dev["last_error"],
             "readings": [{"label": label, "value": value, "warn": warn} for label, value, warn in readings(dev)],
         },
@@ -513,10 +527,27 @@ def screen_wanted(db, display_id, now, state):
     if forced and state.get("scheduled") is not None and state["scheduled"] != scheduled:
         services.set_power_override(db, display_id, None)       # the schedule moved on: the manual switch ends
         forced = ""
-    return (forced == "on") if forced else scheduled, scheduled
+    return (forced == "on") if forced else scheduled, scheduled, forced
 
 
-def desired(db, display_id, now, data_dir, state):
+def to_bri(percent):
+    """A brightness percentage as the firmware's BRI (1 to 255; 0 would blank the matrix)."""
+    return max(1, min(255, round(int(percent) * 255 / 100)))
+
+
+def brightness(dev, power, forced, override):
+    """(matrix on?, the /api/settings brightness to have, or None to leave it). Outside the screen schedules the
+    matrix is either off or, with night dimming, on at the night brightness; a manual "off" still turns it off."""
+    if not power and not override and forced != "off" and dev["night_mode"] == "dim":
+        return True, {"ABRI": False, "BRI": to_bri(dev["night_brightness"])}
+    if dev["brightness_mode"] == "auto":
+        return power or bool(override), {"ABRI": True}
+    if dev["brightness_mode"] == "fixed":
+        return power or bool(override), {"ABRI": False, "BRI": to_bri(dev["brightness"])}
+    return power or bool(override), None
+
+
+def desired(db, display_id, now, data_dir, state, dev=None):
     """What the clock should have: apps [(name, body)], an override notification or None, the screen, stale data,
     and the playlist items it can't show."""
     from . import eink
@@ -548,8 +579,12 @@ def desired(db, display_id, now, data_dir, state):
             override = glances.page(row["name"] if row else "Override", "notice")
         override.update(hold=True, stack=False, wakeup=True)
 
-    power, scheduled = screen_wanted(db, display_id, now, state)
-    return {"apps": apps, "override": override, "power": power or bool(override), "scheduled": scheduled,
+    power, scheduled, forced = screen_wanted(db, display_id, now, state)
+    if dev is not None:
+        power, bright = brightness(dev, power, forced, override)
+    else:
+        power, bright = power or bool(override), None
+    return {"apps": apps, "override": override, "power": power, "brightness": bright, "scheduled": scheduled,
             "stale": stale, "skipped": skipped}
 
 
@@ -560,7 +595,7 @@ def _hash(body):
 def push(db, dev, display_id, now, data_dir):
     """Bring one clock in step with what it should show. Sends only what changed."""
     state = load_state(dev)
-    want = desired(db, display_id, now, data_dir, state)
+    want = desired(db, display_id, now, data_dir, state, dev)
     names = [name for name, _ in want["apps"]]
     hashes = state.get("hashes", {})
     full = names != state.get("order") or now - state.get("sent_at", 0) > REPUSH_SECONDS
@@ -586,6 +621,9 @@ def push(db, dev, display_id, now, data_dir):
         elif state.get("override"):
             call(db, dev, "POST", "notify/dismiss", {})
         state["override"] = digest
+    if want["brightness"] is not None and want["brightness"] != state.get("brightness"):
+        call(db, dev, "POST", "settings", want["brightness"])
+        state["brightness"] = want["brightness"]
     if want["power"] != state.get("power"):
         call(db, dev, "POST", "power", {"power": want["power"]})
         state["power"] = want["power"]

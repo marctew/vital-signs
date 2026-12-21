@@ -21,6 +21,7 @@ Building started on 2026-12-09 with a first slice of phase 1, so the clock could
   - **The manual screen switch** holds until the schedule next changes, as on a Pi; the server ends it itself, since a clock has no agent to do it.
   - **Glances built:** Weather, Bins, Countdown, Notice, Board and Home Assistant sensors. Items that can't be shown (web pages, the Clock module, modules without a glance, data that failed to load) are listed in red on the display page and in the Page problem sensor.
   - **Home Assistant:** Online, Showing, Page problem, Screen, Playlist and Show, as one device per clock. Button topics are not subscribed yet; that comes with phase 2.
+  - **Brightness, added 2026-12-21:** per clock, `brightness_mode` ('' leaves it as the clock has it, `auto` for the light sensor, `fixed` for a level in per cent), and `night_mode` (`off` turns the matrix off outside its screen schedules, as before; `dim` keeps it on at `night_brightness`). Sent through `/api/settings` as `ABRI` and `BRI` (per cent x 2.55, at least 1), only when it changes. Night dimming needs a daytime mode to go back to. The manual Screen off still turns the matrix off.
   - **Not done:** the "No pixel-clock view" marking in the playlist editor and the content form; Calendar and the phase 3 glances; Control Room (phase 2).
 
 ## Why
