@@ -124,7 +124,8 @@ def test_dashboard_and_display_page_show_the_clock(server, clock):
     assert "Add a pixel clock" in page and "pixel clock" in page and "data-matrix=" in page
     page = server.client.get(f"/displays/{display_id(server)}").get_data(as_text=True)
     assert "Test panel" in page and "awtrix.js" in page
-    assert "Identify" not in page and "Zoom for everything" not in page and "Playlists by time" not in page
+    assert "Identify" not in page and "Zoom for everything" not in page and "VNC here" not in page
+    assert "Playlists by time" in page and "an address…" not in page
 
 
 def test_the_clock_is_a_firmware_device_not_a_pi(server, clock):
@@ -134,13 +135,20 @@ def test_the_clock_is_a_firmware_device_not_a_pi(server, clock):
     assert any(f["label"] == "Firmware" for f in agent["facts"])
 
 
-def test_home_assistant_announces_nothing_for_clocks_yet(server, clock):
+def test_home_assistant_gets_the_clocks_own_entities_only(server, clock):
     add_clock(server)
     db = database.connect(str(server.data_dir / "vitalsigns.db"))
-    messages = ha_mqtt.build_messages(db, "homeassistant")
-    assert not [t for t in messages if "awtrix" in t or "display_" in t or "agent_" in t]
     did = display_id(server)
+    messages = ha_mqtt.build_messages(db, "homeassistant")
+    configs = {t.split("/")[2]: json.loads(v) for t, v in messages.items() if t.endswith("/config")}
+    assert set(configs) == {f"vitalsigns_display_{did}_{k}" for k in ("online", "showing", "problem", "screen",
+                                                                       "playlist", "show")}
+    assert configs[f"vitalsigns_display_{did}_online"]["device"]["manufacturer"] == "AWTRIX"
+    state = json.loads(messages[f"vitalsigns/display/{did}/state"])
+    assert state["online"] == "ON" and state["showing"] == "Time" and state["show"] == "Playlist"
     assert ha_mqtt.handle_command(db, f"vitalsigns/display/{did}/press/identify", "PRESS") is None
+    assert ha_mqtt.handle_command(db, f"vitalsigns/display/{did}/set/screen", "OFF")
+    assert services.get_display(db, did)["power_override"] == "off"
 
 
 def test_online_follows_the_last_answer(server, clock):
@@ -162,7 +170,7 @@ def test_push_a_custom_app(server, clock):
     assert sent["method"] == "POST" and sent["path"] == "custom?name=vstest"
     assert sent["body"] == {"text": "Hello", "color": "#FF8800", "progress": 40, "progressC": "#00FF00",
                             "duration": 5, "lifetime": 60, "lifetimeMode": 1, "noScroll": True}
-    assert json.loads(device(server)["pushed"]) == {"vstest": "test"}
+    assert json.loads(device(server)["pushed"])["test"] == {"vstest": "test"}
 
 
 def test_delete_and_clear_test_apps(server, clock):
@@ -171,12 +179,12 @@ def test_delete_and_clear_test_apps(server, clock):
     panel(server, did, action="app", name="one", text="1")
     panel(server, did, action="app", name="two", text="2")
     panel(server, did, action="delete_app", name="one")
-    assert clock.calls[-1]["body"] == {} and json.loads(device(server)["pushed"]) == {"two": "test"}
+    assert clock.calls[-1]["body"] == {} and json.loads(device(server)["pushed"])["test"] == {"two": "test"}
     r = server.client.post(f"/displays/{did}/awtrix/clear")
     assert r.json == {"ok": True, "cleared": ["two"]}
     assert clock.calls[-1] == {"host": "192.168.4.150", "auth": ("", ""), "method": "POST", "path": "custom?name=two",
                                "body": {}}
-    assert device(server)["pushed"] == "{}"
+    assert json.loads(device(server)["pushed"])["test"] == {}
 
 
 def test_notification_options(server, clock):
@@ -301,7 +309,7 @@ def test_a_restart_of_the_clock_forgets_what_was_pushed(server, clock):
     db.execute("UPDATE awtrix_devices SET stats = ?", (json.dumps(STATS),))
     db.commit()
     awtrix.read_stats(db, db.execute("SELECT * FROM awtrix_devices").fetchone())
-    assert device(server)["pushed"] == "{}"
+    assert json.loads(device(server)["pushed"]) == {"test": {}, "scheduled": None}
 
 
 def test_forgetting_the_device_removes_the_clock(server, clock):

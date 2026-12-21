@@ -23,6 +23,15 @@
 {# The buttons used many times a day. #}
 {% macro quick_actions(d) %}
 {% if d.kind == 'awtrix' %}
+<div class="row">
+  <form method="post" action="{{ url_for('ui.power_override', display_id=d.id) }}"><input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
+    {% if d.power_override %}
+    <button name="state" value="" title="The matrix is forced {{ d.power_override }} until its schedule next changes">Resume schedule</button>
+    {% else %}
+    <button class="js-power" name="state" value="{{ 'off' if d.screen_on else 'on' }}" title="Holds until the schedule next changes">Screen {{ 'off' if d.screen_on else 'on' }}</button>
+    {% endif %}
+  </form>
+</div>
 {% elif d.kind == 'eink' %}
 <div class="row">
   <form method="post" action="{{ url_for('ui.eink_refresh', display_id=d.id) }}"><input type="hidden" name="csrf_token" value="{{ csrf_token() }}"><button title="Draw the current page again; the panel changes when the device next wakes">Draw again</button></form>

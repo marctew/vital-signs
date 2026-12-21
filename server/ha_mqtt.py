@@ -122,8 +122,8 @@ def build_messages(db, prefix):
     for agent in services.list_agents(db):
         if agent["kind"] == "eink":     # an e-ink device is one Home Assistant device, announced with its display below
             continue
-        if agent["kind"] == "awtrix":   # pixel clocks get their entities with playlists (docs/specs/awtrix.md);
-            continue                    # until then the firmware's own discovery covers them
+        if agent["kind"] == "awtrix":   # a pixel clock is one Home Assistant device, announced with its display below
+            continue
         device = {"identifiers": [f"vitalsigns_agent_{agent['id']}"], "name": f"Vital Signs Pi {agent['hostname']}",
                   "manufacturer": "Vital Signs", "model": "Display agent", "sw_version": agent["git_sha"]}
         base = f"{BASE}/agent/{agent['id']}"
@@ -154,6 +154,7 @@ def build_messages(db, prefix):
             _eink_messages(d, playlists, content, entity, messages)
             continue
         if d["kind"] == "awtrix":
+            _awtrix_messages(d, playlists, content, entity, messages)
             continue
         device = {"identifiers": [f"vitalsigns_display_{d['id']}"], "name": f"Vital Signs {d['name']}",
                   "manufacturer": "Vital Signs", "model": f"Display {d['width']}x{d['height']}",
@@ -258,6 +259,47 @@ def _eink_messages(d, playlists, content, entity, messages):
     messages[f"{base}/state"] = json.dumps(state, sort_keys=True)
 
 
+def _awtrix_messages(d, playlists, content, entity, messages):
+    """A pixel clock's entities. Its battery, light, temperature, humidity and buttons come from the firmware's
+    own discovery, so they are not announced again here (docs/specs/awtrix.md)."""
+    device = {"identifiers": [f"vitalsigns_display_{d['id']}"], "name": f"Vital Signs {d['agent']}",
+              "manufacturer": "AWTRIX", "model": f"Pixel clock {d['width']}x{d['height']}",
+              "sw_version": d["awtrix"]["firmware"] or None}
+    base = f"{BASE}/display/{d['id']}"
+    uid = f"display_{d['id']}"
+
+    def reading(component, key, name, **extra):
+        entity(component, f"{uid}_{key}", {"name": name, "state_topic": f"{base}/state",
+                                           "value_template": "{{ value_json.%s }}" % key, **extra}, device)
+
+    reading("binary_sensor", "online", "Online", device_class="connectivity")
+    reading("sensor", "showing", "Showing", icon="mdi:dots-grid")
+    reading("binary_sensor", "problem", "Page problem", device_class="problem", json_attributes_topic=f"{base}/state",
+            json_attributes_template="{{ {'errors': value_json.errors} | tojson }}")
+    entity("switch", f"{uid}_screen", {
+        "name": "Screen", "icon": "mdi:dots-grid", "state_topic": f"{base}/state",
+        "value_template": "{{ value_json.screen }}", "command_topic": f"{base}/set/screen"}, device)
+    entity("select", f"{uid}_playlist", {
+        "name": "Playlist", "icon": "mdi:playlist-play", "options": [NO_PLAYLIST] + playlists,
+        "state_topic": f"{base}/state", "value_template": "{{ value_json.playlist }}",
+        "command_topic": f"{base}/set/playlist"}, device)
+    show = (d["override"]["content"] or "an address") if d["override"] else eink.SHOW_PLAYLIST
+    options = [eink.SHOW_PLAYLIST] + [name for name in dict.fromkeys(content) if name != eink.SHOW_PLAYLIST]
+    if show not in options:
+        options.append(show)
+    entity("select", f"{uid}_show", {
+        "name": "Show", "icon": "mdi:television-guide", "options": options,
+        "state_topic": f"{base}/state", "value_template": "{{ value_json.show }}",
+        "command_topic": f"{base}/set/show"}, device)
+    errors = [f"{e.get('name')}: {e.get('error')}" for e in d["errors"] or []]
+    messages[f"{base}/state"] = json.dumps({
+        "online": on_off(d["online"]), "screen": on_off(d["online"] and d["screen_on"]),
+        "showing": ((d["current"] or {}).get("name") or "nothing")[:250],
+        "playlist": d["playlist"]["name"] if d["playlist"] else NO_PLAYLIST, "show": show,
+        "problem": on_off(errors), "errors": errors[:10],
+    }, sort_keys=True)
+
+
 def handle_command(db, topic, payload):
     """Act on a message from Home Assistant. Returns a short description, or None if it was not for us."""
     match = re.fullmatch(rf"{BASE}/(display|agent)/(\d+)/(set|press)/(\w+)", topic)
@@ -268,8 +310,6 @@ def handle_command(db, topic, payload):
     try:
         if kind == "display":
             display = services.get_display(db, ref)
-            if display["kind"] == "awtrix":     # nothing announced for pixel clocks yet
-                return None
             if verb == "set" and what == "screen" and payload in ("ON", "OFF") and display["kind"] != "eink":
                 services.set_power_override(db, display["id"], payload == "ON")
                 return f"{display['name']}: screen {payload.lower()}"
@@ -279,7 +319,7 @@ def handle_command(db, topic, payload):
                     return None
                 services.assign(db, display["id"], row["id"] if row else None)
                 return f"{display['name']}: playlist {payload}"
-            if verb == "set" and what == "show" and display["kind"] == "eink":
+            if verb == "set" and what == "show" and display["kind"] in ("eink", "awtrix"):
                 if payload == eink.SHOW_PLAYLIST:
                     services.clear_override(db, display["id"])
                 else:
@@ -288,7 +328,7 @@ def handle_command(db, topic, payload):
             if verb == "press" and what == "refresh" and display["kind"] == "eink":
                 eink.force_render(db, display["id"])
                 return f"{display['name']}: draw again"
-            if display["kind"] == "eink":       # no screen switch, browser or agent to command
+            if display["kind"] in ("eink", "awtrix"):   # no browser or agent to command
                 return None
             if verb == "press" and what in [b[0] for b in DISPLAY_BUTTONS]:
                 services.queue_command(db, display, what)

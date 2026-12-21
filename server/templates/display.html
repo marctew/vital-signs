@@ -41,21 +41,6 @@
       <p>Screen forced <strong>{{ d.power_override }}</strong> until the next scheduled change{% if not d.power_schedules %} (none scheduled, so until you resume){% endif %}.</p>
       {% endif %}
 
-      {% if d.kind == 'awtrix' %}
-      <h2>Pixel clock</h2>
-      <p class="muted">Playlists, schedules and Control Room alerts for pixel clocks are the next step (<code>docs/specs/awtrix.md</code>). For now, use the test panel below to try the clock's own API by hand.</p>
-      <form method="post" action="{{ url_for('ui.awtrix_settings', display_id=d.id) }}" class="stack"><input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
-        <label>Name <input name="name" value="{{ d.agent | replace('awtrix-', '', 1) }}" required maxlength="24" pattern="[a-z0-9][a-z0-9-]*"></label>
-        <label>Address <input name="host" value="{{ d.awtrix.host }}" required></label>
-        <label>MQTT prefix <input name="mqtt_prefix" value="{{ d.awtrix.mqtt_prefix }}" placeholder="awtrix_desk"></label>
-        <label>Username <input name="username" value="{{ d.awtrix.username }}" autocomplete="off"></label>
-        <label>Password <input name="password" type="password" autocomplete="new-password" placeholder="{{ 'unchanged' if d.awtrix.has_password else '' }}"></label>
-        {% if d.awtrix.has_password %}<label class="check"><input type="checkbox" name="clear_password"> No password</label>{% endif %}
-        <div class="row"><button class="primary">Save</button></div>
-      </form>
-      <form method="post" action="{{ url_for('ui.delete_agent', agent_id=d.agent_id) }}" class="row"
-            data-confirm="Forget {{ d.agent }}? Apps already on the clock stay there until it restarts; clear test apps first if you want them gone."><input type="hidden" name="csrf_token" value="{{ csrf_token() }}"><button class="danger">Forget {{ d.agent }}</button></form>
-      {% else %}
       <h2>Content</h2>
       <form method="post" action="{{ url_for('ui.assign', display_id=d.id) }}" class="row"><input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
         <label>Playlist
@@ -81,11 +66,11 @@
       <form method="post" action="{{ url_for('ui.push_override', display_id=d.id) }}" class="row"><input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
         <label>Show this for a while instead
           <select name="content_id">
-            <option value="">an address…</option>
+            {% if d.kind != 'awtrix' %}<option value="">an address…</option>{% endif %}
             {% for c in content %}<option value="{{ c.id }}">{{ c.name }}</option>{% endfor %}
           </select>
         </label>
-        <label class="grow">Address <input name="url" list="content-urls" placeholder="https://… (when no content item is chosen)"></label>
+        {% if d.kind != 'awtrix' %}<label class="grow">Address <input name="url" list="content-urls" placeholder="https://… (when no content item is chosen)"></label>{% endif %}
         <label>Minutes <input name="minutes" type="number" min="1" max="1440" value="{{ 10 if d.kind == 'eink' else 5 }}" class="narrow"></label>
         <button class="primary">Push</button>
       </form>
@@ -124,6 +109,8 @@
       <form method="post" action="{{ url_for('ui.power_schedules', display_id=d.id) }}"><input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
         {% if d.kind == 'eink' %}
         <p class="muted">The device wakes to check for a new picture during any ticked schedule, and round the clock if none are ticked. Outside them the panel keeps its last picture and the battery is left alone. An override still gets through.</p>
+        {% elif d.kind == 'awtrix' %}
+        <p class="muted">The clock's matrix is on during any ticked schedule, and always on if none are ticked. An override turns it on.</p>
         {% else %}
         <p class="muted">The screen is on during any ticked schedule, and always on if none are ticked.</p>
         {% endif %}
@@ -186,6 +173,20 @@
         {% for entry in device_logs %}<li><span class="muted">{{ entry.at | clock }}</span> {{ entry.text }}</li>{% endfor %}
       </ul>
       {% endif %}
+      {% elif d.kind == 'awtrix' %}
+      <h2>Pixel clock</h2>
+      <p class="muted">Each playlist item that has a pixel-clock view becomes an app in the clock's own rotation, in playlist order, after its Time app; an item's time on the playlist is shared between its pages. Web pages and modules without a view are listed above in red and skipped. An override shows as a held notification.</p>
+      <form method="post" action="{{ url_for('ui.awtrix_settings', display_id=d.id) }}" class="stack"><input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
+        <label>Name <input name="name" value="{{ d.agent | replace('awtrix-', '', 1) }}" required maxlength="24" pattern="[a-z0-9][a-z0-9-]*"></label>
+        <label>Address <input name="host" value="{{ d.awtrix.host }}" required></label>
+        <label>MQTT prefix <input name="mqtt_prefix" value="{{ d.awtrix.mqtt_prefix }}" placeholder="awtrix_desk"></label>
+        <label>Username <input name="username" value="{{ d.awtrix.username }}" autocomplete="off"></label>
+        <label>Password <input name="password" type="password" autocomplete="new-password" placeholder="{{ 'unchanged' if d.awtrix.has_password else '' }}"></label>
+        {% if d.awtrix.has_password %}<label class="check"><input type="checkbox" name="clear_password"> No password</label>{% endif %}
+        <div class="row"><button class="primary">Save</button></div>
+      </form>
+      <form method="post" action="{{ url_for('ui.delete_agent', agent_id=d.agent_id) }}" class="row"
+            data-confirm="Forget {{ d.agent }}? Apps already on the clock stay there until it restarts; clear test apps first if you want them gone."><input type="hidden" name="csrf_token" value="{{ csrf_token() }}"><button class="danger">Forget {{ d.agent }}</button></form>
       {% else %}
       <h2>Display</h2>
       <form method="post" action="{{ url_for('ui.display_transition', display_id=d.id) }}" class="row"><input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
@@ -200,7 +201,6 @@
         <label>Zoom for everything on this display <input name="zoom" type="number" step="0.05" min="0.1" max="10" value="{{ d.zoom }}" class="narrow"></label>
         <button class="primary">Set</button>
       </form>
-      {% endif %}
       {% endif %}
       {% if not d.online and d.kind != 'awtrix' %}
       <form method="post" action="{{ url_for('ui.delete_agent', agent_id=d.agent_id) }}" class="row"

@@ -138,7 +138,9 @@ Check the entity id in Home Assistant; it follows the device's name. An alert is
 
 An Ulanzi TC001, or another clock running [AWTRIX 3](https://blueforcer.github.io/awtrix3), is added by address: **Add a pixel clock** on the Displays page, with a short name (`desk`), its IP address and, if set on the clock, its username, password and MQTT prefix. The server checks the clock answers before adding it, then reads its stats every 30 seconds.
 
-So far a clock has a live view of its matrix and a **test panel** on its display page, which sends the firmware's own API calls by hand (custom apps, notifications, indicators, built-in apps, screen power, any `/api/…` call) and logs what went and what came back. Playlists, glances and Control Room alerts come next: see `docs/specs/awtrix.md`.
+A clock takes a playlist, playlists by time, screen power schedules and overrides like any display. Each item with a pixel-clock view becomes an app in the clock's own rotation, after its Time app: Weather (temperature, then today's low, high and chance of rain), Bins (the next collection, with the bin's colour), Countdown, Notice, Board and Home Assistant sensors (one page per tile, coloured by the tile's limits; this is how an energy price or the like gets on a clock). Web pages and other modules are skipped and listed on the display page. An override shows as a held notification until it ends. A red pixel in the top right means a source's data has gone stale.
+
+Its display page also has a live view of the matrix and a **test panel** that sends the firmware's own API calls by hand. In Home Assistant a clock has Online, Showing, Page problem, Screen, Playlist and Show; its battery, sensors and buttons come from the firmware's own MQTT discovery. Spec: `docs/specs/awtrix.md`.
 
 ### Send to screen
 

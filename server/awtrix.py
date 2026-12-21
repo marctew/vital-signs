@@ -1,12 +1,14 @@
 """AWTRIX 3 pixel clocks (Ulanzi TC001): the third kind of display. Spec: docs/specs/awtrix.md.
 
-This first step is the device itself: adding a clock by its address, reading its stats in the background, and the
-test panel on its display page, which sends the firmware's own API calls by hand so the spec's "Verify on device"
-list can be worked through. Playlists, glances and Control Room alerts come later and build on this.
+A clock is added by its address. A background thread reads its stats and keeps it showing what it should: one
+custom app per page of each playlist item's glance (server/glances.py), in playlist order, beside the clock's own
+Time app; an override as a held notification; the screen on or off by its power schedules. The clock rotates its
+apps itself. The test panel on the display page sends the firmware's own API calls by hand.
 
 The firmware never calls in. Everything here is a REST call from the server to the clock's HTTP API, through
 `_http`, the one function tests replace.
 """
+import hashlib
 import json
 import logging
 import re
@@ -16,6 +18,7 @@ from datetime import datetime
 
 import requests
 
+from . import glances
 from .services import ServiceError
 
 log = logging.getLogger("server.awtrix")
@@ -24,6 +27,9 @@ TIMEOUT = 3                 # seconds for one call; a clock that does not answer
 ONLINE_SECONDS = 90         # answered within this long: online
 STATS_SECONDS = 30          # how often the background thread reads each clock's stats
 SKIP_SECONDS = 30           # after a failed call, leave that clock alone this long
+REPUSH_SECONDS = 600        # send unchanged apps again this often, in case the clock lost them unnoticed
+MIN_PAGE_SECONDS = 4        # a playlist item's time is shared between its glance's pages, but not below this
+APP_NAME = re.compile(r"^vs(\d+)(?:_\d+)?$")
 DEFAULT_SIZE = (32, 8)
 BUILTIN_APPS = (("TIM", "Time"), ("DAT", "Date"), ("HUM", "Humidity"), ("TEMP", "Temperature"), ("BAT", "Battery"))
 TEST_APP = re.compile(r"^[A-Za-z0-9_]{1,24}$")
@@ -90,11 +96,32 @@ def read_stats(db, dev):
         raise ServiceError(f"The clock's /api/stats answered {status} without the readings")
     db.execute("UPDATE awtrix_devices SET stats = ? WHERE agent_id = ?", (json.dumps(stats), dev["agent_id"]))
     if stats.get("uptime") is not None and stats.get("uptime") < json.loads(dev["stats"] or "{}").get("uptime", 0):
-        db.execute("UPDATE awtrix_devices SET pushed = '{}' WHERE agent_id = ?", (dev["agent_id"],))  # it restarted
+        # It restarted, and custom apps live in its memory: send everything again on the next pass.
+        db.execute("UPDATE awtrix_devices SET pushed = ? WHERE agent_id = ?",
+                   (json.dumps({"test": {}, "scheduled": load_state(dev).get("scheduled")}), dev["agent_id"]))
     if stats.get("version"):
         db.execute("UPDATE agents SET git_sha = ? WHERE id = ?", (str(stats["version"])[:40], dev["agent_id"]))
     db.commit()
     return stats
+
+
+# --- what was sent (awtrix_devices.pushed) --------------------------------------------
+#
+# {"order": [app names in the order pushed], "hashes": {name: body hash}, "sent_at": time of the last full send,
+#  "override": hash of the notification up or null, "power": true/false/null, "stale": true/false/null,
+#  "scheduled": the schedule's on/off at the last pass, "skipped": [{"name", "error"}], "test": {test-panel apps}}
+
+def load_state(dev):
+    state = json.loads(dev["pushed"] or "{}")
+    if state and "order" not in state and "test" not in state:     # the first version kept only test apps, flat
+        state = {"test": state}
+    state.setdefault("test", {})
+    return state
+
+
+def save_state(db, dev, state):
+    db.execute("UPDATE awtrix_devices SET pushed = ? WHERE agent_id = ?", (json.dumps(state, sort_keys=True), dev["agent_id"]))
+    db.commit()
 
 
 # --- devices ----------------------------------------------------------------------
@@ -233,13 +260,24 @@ def display_fields(db, row, now):
     if dev is None:
         return {}
     stats = json.loads(dev["stats"] or "{}")
+    state = load_state(dev)
     app = stats.get("app")
+    showing = app
+    match = APP_NAME.match(app or "")
+    if match:
+        found = db.execute("SELECT name FROM content_items WHERE id = ?", (int(match.group(1)),)).fetchone()
+        showing = found["name"] if found else app
+    elif app == "Notification" and db.execute("SELECT 1 FROM overrides WHERE display_id = ? AND expires_at > ?",
+                                              (row["id"], now)).fetchone():
+        showing = "override"
+    errors = [{"name": dev["host"], "error": dev["last_error"]}] if dev["last_error"] else []
+    errors += [s for s in state.get("skipped", []) if s.get("error")]
     return {
         "online": is_online(dev, now),
         "version_drift": False,
-        "screen_on": True,
-        "current": {"name": app} if app else None,
-        "errors": [{"name": dev["host"], "error": dev["last_error"]}] if dev["last_error"] else [],
+        "screen_on": state.get("power") is not False,
+        "current": {"name": showing} if showing else None,
+        "errors": errors,
         "screenshot_url": None,
         "awtrix": {
             "host": dev["host"], "username": dev["username"], "has_password": bool(dev["password"]),
@@ -321,6 +359,8 @@ def test_request(form):
         name = _text(form.get("name"), 24) or "vstest"
         if not TEST_APP.match(name):
             raise ServiceError("An app name is up to 24 letters, digits and underscores")
+        if APP_NAME.match(name):
+            raise ServiceError("Names like vs12 belong to playlist items: choose another, such as vstest")
         if action == "delete_app":
             return "POST", f"custom?name={name}", {}, name
         return "POST", f"custom?name={name}", _app_body(form), name
@@ -375,13 +415,12 @@ def run_test(db, display_id, form):
     method, path, body, app = test_request(form)
     status, reply = call(db, dev, method, path, body)
     if app and status < 400:        # remember test apps, so "Clear test apps" can remove them all
-        pushed = json.loads(dev["pushed"] or "{}")
+        state = load_state(device_for_display(db, display_id))
         if body:
-            pushed[app] = "test"
+            state["test"][app] = "test"
         else:
-            pushed.pop(app, None)
-        db.execute("UPDATE awtrix_devices SET pushed = ? WHERE agent_id = ?", (json.dumps(pushed), dev["agent_id"]))
-        db.commit()
+            state["test"].pop(app, None)
+        save_state(db, dev, state)
     if path == "stats" and status == 200 and isinstance(reply, dict):
         db.execute("UPDATE awtrix_devices SET stats = ? WHERE agent_id = ?", (json.dumps(reply), dev["agent_id"]))
         db.commit()
@@ -394,11 +433,12 @@ def clear_test_apps(db, display_id):
     dev = device_for_display(db, display_id)
     if dev is None:
         raise ServiceError("Not a pixel clock", 404)
-    names = sorted(json.loads(dev["pushed"] or "{}"))
+    state = load_state(dev)
+    names = sorted(state["test"])
     for name in names:
         call(db, dev, "POST", f"custom?name={name}", {})
-    db.execute("UPDATE awtrix_devices SET pushed = '{}' WHERE agent_id = ?", (dev["agent_id"],))
-    db.commit()
+    state["test"] = {}
+    save_state(db, dev, state)
     return names
 
 
@@ -413,16 +453,159 @@ def screen(db, display_id):
     return reply
 
 
+# --- what the clock should show ------------------------------------------------------
+
+def _active_playlist(db, display_id, now):
+    from . import eink, services
+    when = datetime.fromtimestamp(now)
+    for rule in services.playlist_rules(db, display_id):
+        if eink.period_active(rule, when):
+            return rule["playlist_id"]
+    assigned = db.execute("SELECT playlist_id FROM assignments WHERE display_id = ?", (display_id,)).fetchone()
+    return assigned["playlist_id"] if assigned else None
+
+
+def item_pages(row, now):
+    """(pages, why not) for one content item: its glance's pages, or None and the reason it shows nothing.
+    Needs an app context, for the module's options and data."""
+    from . import modules
+    if row["kind"] != "module":
+        return None, "Web pages can't be shown on a pixel clock"
+    if row["module"] in glances.NATIVE:
+        return None, glances.NATIVE[row["module"]]
+    glance = glances.GLANCES.get(row["module"])
+    if glance is None:
+        return None, "This module has no pixel-clock view yet"
+    manifest, cfg = modules._instance(row["id"])
+    if manifest is None:
+        return None, "Unknown module"
+    data = None
+    if manifest.get("data"):
+        body, status = modules.fetch_data(row["id"])
+        if status != 200:
+            return None, (body or {}).get("error") or f"Its data could not be loaded ({status})"
+        data = body
+    try:
+        return glance(data, cfg, now), None
+    except (KeyError, TypeError, ValueError) as e:
+        log.warning("Glance %s for item %s failed: %r", row["module"], row["id"], e)
+        return None, "Its data was not understood"
+
+
+def _stale(row, data_dir):
+    """The item's data has not been fetched successfully for over twice its refresh time."""
+    from . import modules
+    manifest = modules.list_modules().get(row["module"])
+    provider = modules.PROVIDERS.get((manifest or {}).get("data"))
+    if not provider:
+        return False
+    last = modules.last_success(data_dir, row["id"])
+    return bool(last) and time.time() - last > max(2 * provider[1], 120)
+
+
+def screen_wanted(db, display_id, now, state):
+    """(screen on?, the schedule's own answer). A manual switch holds until the schedule next changes."""
+    from . import eink, services
+    schedules = services.display_schedules(db, display_id)
+    when = datetime.fromtimestamp(now)
+    scheduled = not schedules or any(eink.period_active(s, when) for s in schedules)
+    forced = db.execute("SELECT power_override FROM displays WHERE id = ?", (display_id,)).fetchone()["power_override"]
+    if forced and state.get("scheduled") is not None and state["scheduled"] != scheduled:
+        services.set_power_override(db, display_id, None)       # the schedule moved on: the manual switch ends
+        forced = ""
+    return (forced == "on") if forced else scheduled, scheduled
+
+
+def desired(db, display_id, now, data_dir, state):
+    """What the clock should have: apps [(name, body)], an override notification or None, the screen, stale data,
+    and the playlist items it can't show."""
+    from . import eink
+    apps, skipped, stale = [], [], False
+    playlist_id = _active_playlist(db, display_id, now)
+    for row in (eink.playlist_items(db, playlist_id) if playlist_id else []):
+        pages, why = item_pages(row, now)
+        if why:
+            skipped.append({"name": row["name"], "error": why})
+            continue
+        if not pages:
+            continue                    # nothing to show right now ("can hide")
+        stale = stale or _stale(row, data_dir)
+        seconds = max(MIN_PAGE_SECONDS, int(row["duration"] or 0) // len(pages))
+        for i, body in enumerate(pages):
+            name = f"vs{row['id']}" if len(pages) == 1 else f"vs{row['id']}_{i}"
+            apps.append((name, {**body, "duration": seconds}))
+
+    override = None
+    ov = db.execute("SELECT * FROM overrides WHERE display_id = ? AND expires_at > ? ORDER BY id DESC LIMIT 1",
+                    (display_id, now)).fetchone()
+    if ov:
+        row = db.execute("SELECT * FROM content_items WHERE id = ?", (ov["content_id"],)).fetchone() \
+            if ov["content_id"] else None
+        pages = item_pages(row, now)[0] if row else None
+        if pages:
+            override = dict(pages[0])
+        else:
+            override = glances.page(row["name"] if row else "Override", "notice")
+        override.update(hold=True, stack=False, wakeup=True)
+
+    power, scheduled = screen_wanted(db, display_id, now, state)
+    return {"apps": apps, "override": override, "power": power or bool(override), "scheduled": scheduled,
+            "stale": stale, "skipped": skipped}
+
+
+def _hash(body):
+    return hashlib.sha1(json.dumps(body, sort_keys=True).encode()).hexdigest()[:16]
+
+
+def push(db, dev, display_id, now, data_dir):
+    """Bring one clock in step with what it should show. Sends only what changed."""
+    state = load_state(dev)
+    want = desired(db, display_id, now, data_dir, state)
+    names = [name for name, _ in want["apps"]]
+    hashes = state.get("hashes", {})
+    full = names != state.get("order") or now - state.get("sent_at", 0) > REPUSH_SECONDS
+    if names != state.get("order"):
+        # The firmware adds a new app at the end of its rotation and ignores `pos`, so to keep the playlist's
+        # order everything ours is taken off and sent again in order.
+        for name in state.get("order", []):
+            call(db, dev, "POST", f"custom?name={name}", {})
+        hashes = {}
+    for name, body in want["apps"]:
+        digest = _hash(body)
+        if full or hashes.get(name) != digest:
+            call(db, dev, "POST", f"custom?name={name}", body)
+            hashes[name] = digest
+    state.update(order=names, hashes={n: hashes[n] for n in names})
+    if full:
+        state["sent_at"] = now
+
+    digest = _hash(want["override"]) if want["override"] else None
+    if digest != state.get("override"):
+        if want["override"]:
+            call(db, dev, "POST", "notify", want["override"])
+        elif state.get("override"):
+            call(db, dev, "POST", "notify/dismiss", {})
+        state["override"] = digest
+    if want["power"] != state.get("power"):
+        call(db, dev, "POST", "power", {"power": want["power"]})
+        state["power"] = want["power"]
+    if want["stale"] != state.get("stale"):
+        call(db, dev, "POST", "indicator3", {"color": glances.COLOURS["bad"]} if want["stale"] else {"color": "0"})
+        state["stale"] = want["stale"]
+    state.update(scheduled=want["scheduled"], skipped=want["skipped"])
+    save_state(db, dev, state)
+
+
 # --- the background thread ----------------------------------------------------------
 
 class Poller(threading.Thread):
-    """Reads every clock's stats every STATS_SECONDS, so Online and the readings stay current with nobody watching.
-    The push loop for playlists will live here too."""
+    """Every PASS_SECONDS: keeps each clock showing what it should, and reads its stats every STATS_SECONDS."""
 
-    PASS_SECONDS = 5
+    PASS_SECONDS = 2
 
     def __init__(self, app):
         super().__init__(name="awtrix", daemon=True)
+        self.app = app
         self.db_path = app.config["DB_PATH"]
         self._halt = threading.Event()
         self.alive_at = 0.0
@@ -435,24 +618,29 @@ class Poller(threading.Thread):
         while not self._halt.is_set():
             self.alive_at = time.time()
             try:
-                db = connect(self.db_path)
-                try:
-                    self.pass_once(db, time.time())
-                finally:
-                    db.close()
+                with self.app.app_context():
+                    db = connect(self.db_path)
+                    try:
+                        self.pass_once(db, time.time(), self.app.config["VS"]["data_dir"])
+                    finally:
+                        db.close()
             except Exception:       # never let one bad pass end the thread
                 log.exception("AWTRIX pass failed")
             self._halt.wait(self.PASS_SECONDS)
 
     @staticmethod
-    def pass_once(db, now):
+    def pass_once(db, now, data_dir=None):
         for dev in db.execute("SELECT * FROM awtrix_devices").fetchall():
             if dev["failed_at"] and now - dev["failed_at"] < SKIP_SECONDS:
                 continue
-            if now - dev["last_ok"] < STATS_SECONDS:
-                continue
             try:
-                read_stats(db, dev)
+                if now - dev["last_ok"] >= STATS_SECONDS:
+                    read_stats(db, dev)
+                if data_dir is not None:
+                    dev = device_for_agent(db, dev["agent_id"])
+                    display = db.execute("SELECT id FROM displays WHERE agent_id = ? AND kind = 'awtrix'",
+                                         (dev["agent_id"],)).fetchone()
+                    push(db, dev, display["id"], now, data_dir)
             except ServiceError as e:
                 log.info("AWTRIX %s: %s", dev["host"], e)
 

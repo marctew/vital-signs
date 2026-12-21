@@ -231,7 +231,9 @@ Added on 2026-11-17. Spec, with what changed while building it: `docs/specs/trmn
 Started on 2026-12-09. Spec: `docs/specs/awtrix.md`.
 
 - **A third kind of display.** An AWTRIX 3 clock is an agent with one display of `kind = 'awtrix'`, added by its address (the firmware never calls in). The server calls the clock's HTTP API from `server/awtrix.py`; a background thread reads its stats.
-- **Built so far:** adding and forgetting a clock, its readings, a live view of its matrix (`/api/screen`), and a test panel for trying the firmware's API by hand. Playlists, glances and Control Room alerts are the spec's next steps.
+- **The clock rotates, the server keeps the set right.** Each playlist item becomes a custom app on the clock, drawn by a small server-side "glance" per module (`server/glances.py`), and the firmware rotates and scrolls them itself. A Pi rotates on its own clock and e-ink on the server's; a pixel clock on its own firmware.
+- **Icons are 8 x 8 pixel art in the code**, sent inline as base64 JPEG with each app, so nothing depends on an icon gallery or on uploading files to the clock.
+- **Built so far:** adding and forgetting a clock, its readings, a live view of its matrix (`/api/screen`), a test panel, and playlists, rules, overrides and screen power with glances for Weather, Bins, Countdown, Notice, Board and Home Assistant sensors. Control Room alerts are the spec's next step.
 
 ### Data model additions
 

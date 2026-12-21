@@ -241,30 +241,31 @@ def last_success(data_dir, content_id):
     return max(times) if times else 0
 
 
-@bp.get("/api/module/<int:content_id>/data")
-def data(content_id):
+def fetch_data(content_id):
+    """A module item's data as (body, HTTP status): from the cache, fetched now, or the last good copy.
+    The page's /data route and the pixel-clock thread (server/awtrix.py) both use it. Needs an app context."""
     manifest, cfg = _instance(content_id)
     provider = PROVIDERS.get(manifest.get("data")) if manifest else None
     if provider is None:
-        return jsonify(error="this module has no data"), 404
+        return {"error": "this module has no data"}, 404
     fetch, ttl = provider
     digest = hashlib.sha1(json.dumps(cfg, sort_keys=True).encode()).hexdigest()[:16]
     key = (content_id, digest)
     with _cache_lock:
         hit = _cache.get(key)
     if hit and time.time() - hit[0] < ttl:
-        return jsonify(hit[1])
+        return hit[1], 200
     saved = _disk_cache(content_id, digest)
 
     def fallback(reason):
         # Old data beats an error on a wall display: first what is in memory, then what
         # was saved before the server last restarted.
         if hit:
-            return jsonify(hit[1])
+            return hit[1], 200
         try:
-            return jsonify(json.loads(saved.read_text(encoding="utf-8")))
+            return json.loads(saved.read_text(encoding="utf-8")), 200
         except (OSError, ValueError):
-            return jsonify(error=f"Could not load {manifest['name'].lower()} data: {reason}."), 502
+            return {"error": f"Could not load {manifest['name'].lower()} data: {reason}."}, 502
 
     with _cache_lock:
         failed, retry_at = _failures.get(key, (0, 0))
@@ -273,7 +274,7 @@ def data(content_id):
     try:
         result = fetch(cfg, content_id)
     except ServiceError as e:
-        return jsonify(error=str(e)), 400
+        return {"error": str(e)}, 400
     except (urllib.error.URLError, OSError, ValueError, KeyError, ET.ParseError) as e:
         wait = max(min(ttl * 2 ** failed, FAILURE_BACKOFF_MAX), ttl, retry_after(e) or 0)
         with _cache_lock:
@@ -292,7 +293,13 @@ def data(content_id):
         saved.write_text(json.dumps(result), encoding="utf-8")
     except OSError:
         pass
-    return jsonify(result)
+    return result, 200
+
+
+@bp.get("/api/module/<int:content_id>/data")
+def data(content_id):
+    body, status = fetch_data(content_id)
+    return jsonify(body), status
 
 
 @bp.get("/api/module/<int:content_id>/image")
