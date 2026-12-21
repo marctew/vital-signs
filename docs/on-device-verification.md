@@ -101,3 +101,22 @@ Open question from v1: the agent's poll timeouts were on Wi-Fi and are expected 
 | 5. Dithered photos on the BWRY | Confirmed | 2026-11-17. Plain Floyd-Steinberg left photos covered in black spots. After the rewrite in `eink._dither_photo` (tones stretched, faint colours taken to grey, inks matched by how they look, Atkinson diffusion), Marc checked one photo on the panel through a one-item playlist and was happy with it. The ink colours in `INK_LOOKS` are still estimates |
 | Frame margins | Confirmed | 2026-11-17. The frame hides about 1.2 mm at the top and 3 mm on the other sides. Insets of 7, 15, 16 and 15 pixels (top, right, bottom, left) were set and the panel reported as working |
 | Split screens and small text on the BWRY | Confirmed | 2026-11-17. A 3 by 2 split (3D printers, SABnzbd, Home Assistant gauges) first came out with 9 to 10 pixel text that broke up on the panel. With the display's smallest text at 18 pixels Marc reported it working well. The server had been drawing all e-ink text in WenQuanYi Zen Hei (a single-weight CJK fallback); Inter was installed afterwards and the page confirmed to use it at weight 600, but how that looks on the panel is not recorded yet |
+
+## AWTRIX pixel clocks (docs/specs/awtrix.md)
+
+Checked on 2026-12-21 on the second Ulanzi TC001 (`awtrix-awtrix2`, 192.168.4.199, AWTRIX 0.98, MQTT prefix `awtrix2`), through the test panel and a watch on the broker.
+
+| Question | Status | Finding |
+|---|---|---|
+| 1. Firmware version; matrix size in `/api/stats` | Confirmed | 0.98. `matrix` is `true` (a flag), not a size, so the server keeps its 32 x 8 default. The address is `ip_address`, not `ip`. Also there: `uid` (`awtrix_735084`), `bat_raw`, `ldr_raw`, `ram`, `messages`, `indicator1`–`3` as booleans, and `app`, the app on the matrix now (`Time`, a custom app's name, or `Notification` while one shows) |
+| 2. `pos`, `duration`, `lifetime`, `lifetimeMode` on a custom app | Partly | A custom app with text, colour, progress bar and `duration: 10` showed and joined the rotation: `/api/loop` then read `{"Time": 0, "vstest": 1}` (name to position). `/api/switch {"name": …}` jumped to it. `pos`, `lifetime` and `lifetimeMode` not tried yet |
+| 3. Custom apps after a restart | To check | |
+| 4. Held notification sent again with `stack: false` | To check | A held notification with `wakeup` and an RTTTL tune showed, beeped (sound is on by default) and stayed until the middle button dismissed it. Replacing one in place not tried yet |
+| 5. Button topics and payloads | Confirmed | `<prefix>/stats/buttonLeft`, `buttonSelect` (the middle button) and `buttonRight`: `1` on press, `0` on release about 0.2 s later, not retained. The same presses also go to the firmware's Home Assistant state topics `<prefix>/<MAC without colons>/<uid number>_btnL`, `_btnM`, `_btnR` `/stat_t` as `ON` / `OFF`. Left and right also move the clock's own rotation, and the middle button dismisses a notification, so the firmware acts on the press itself as well as reporting it |
+| 6. Characters beside an icon before scrolling | To check | |
+| 7. Getting icons onto the clock | To check | The web page has Icons and Files tabs |
+| 8. `TIM` on and off without a restart | To check | |
+| 9. Calls with basic auth set | To check | |
+| Live view (`/api/screen`) | Confirmed | Returns a JSON list of 256 colours as integers, row by row, 0 for an unlit pixel |
+| Readings over MQTT | Confirmed | The firmware publishes its readings every 10 s to `<prefix>/<MAC>/<uid number>_bat`, `_temp`, `_hum`, `_lux`, `_sig`, `_ram`, `_up`, `_ip_address`, `_bri` (`Manual` or a level) `/stat_t`, and the app on the matrix to `…_app/stat_t` as soon as it changes, all retained on connect. A retained `app` can be stale: it still read `Notification` after the notification had been dismissed, until the next change |
+| Network | Found | The clock answers slowly: pings took 220 to 1,240 ms at -30 dBm, which looks like Wi-Fi power saving, so the 3 s call timeout is about right and the live view lags. After first joining Wi-Fi it answered the wired LAN's ARP but nothing else: no ping, no HTTP and no MQTT (it kept asking for the broker's MAC and got no answer back). Marc's PC on 192.168.4.50 could open its web page throughout. A power-cycle cured it. If a clock goes deaf to the servers again, check which access point or mesh node it is on |
