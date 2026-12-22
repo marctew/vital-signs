@@ -25,6 +25,7 @@ log = logging.getLogger("agent.player")
 TICK = 0.25
 RETRY_SECONDS = 60          # how long before a failed page is tried again
 LOADING_GRACE = 30
+NAVIGATE_TIMEOUT = 10       # how long a page's server gets to start answering before the player moves on
 SWAP_SETTLE = 1.5           # seconds a refreshed copy gets to paint before it is shown
 HEALTH_SECONDS = 10
 MEMORY_SECONDS = 60         # how often Chromium's memory is checked against the limit
@@ -210,6 +211,9 @@ class Player(threading.Thread):
                     # One page failed to answer one request. Chromium itself is fine, and
                     # relaunching it would only blank the screen and hit the same page again.
                     log.warning("[%s] a page did not answer (%s); Chromium is fine, carrying on", self.out.name, e)
+                    # It may have interrupted _apply_state, so apply the state again.
+                    self.dirty = True
+                    self.dirty_after = time.monotonic() + 2
                     self._status = self._build_status()
                     self._halt.wait(TICK)
                     continue
@@ -331,6 +335,8 @@ class Player(threading.Thread):
         try:
             tab.session = self._attach(tab.target_id)
             self.by_session[tab.session] = tab
+            # Known before navigating, so a page that answers after the timeout is still recognised.
+            tab.frame_id = self.cdp.send("Page.getFrameTree", session=tab.session)["frameTree"]["frame"]["id"]
             self.cdp.send("Network.enable", session=tab.session)
             if url.startswith((self.cfg.server_url + "/split/", self.cfg.server_url + "/rotate/")):
                 # Panes are iframes: pause every document response so headers that
@@ -349,7 +355,7 @@ class Player(threading.Thread):
                 self.cdp.send("Page.addScriptToEvaluateOnNewDocument",
                               {"source": CSS_INJECTOR % json.dumps(css)}, tab.session)
             self._navigate(tab, now)
-        except CDPError:
+        except (CDPError, CDPDead):
             self._close_tab(tab)
             raise
         return tab
@@ -371,7 +377,15 @@ class Player(threading.Thread):
         tab.loading_since = now
         tab.retry_at = None
         tab.next_refresh = now + tab.refresh if tab.refresh else None
-        result = self.cdp.send("Page.navigate", {"url": tab.url}, tab.session, timeout=30)
+        try:
+            result = self.cdp.send("Page.navigate", {"url": tab.url}, tab.session, timeout=NAVIGATE_TIMEOUT)
+        except CDPDead:
+            if self.cdp.closed:
+                raise
+            # Chromium replies once the page's server does, so this one is off or very slow. Treat it
+            # like any failed page. Chromium keeps trying: _drain_events notices if it answers late.
+            self._fail(tab, f"no answer within {NAVIGATE_TIMEOUT} seconds", now)
+            return
         tab.frame_id = result.get("frameId")
         if result.get("errorText"):
             self._fail(tab, result["errorText"], now)
