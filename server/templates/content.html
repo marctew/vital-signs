@@ -18,6 +18,7 @@
 {% endmacro %}
 {% block main %}
 <h1>Content</h1>
+<div class="scroll-x">
 <table>
   <thead><tr><th></th><th>Name</th><th>Shows</th><th>Zoom</th><th>Refresh</th><th>CSS</th><th></th></tr></thead>
   <tbody>
@@ -49,6 +50,7 @@
   {% endfor %}
   </tbody>
 </table>
+</div>
 <p class="muted">A picture appears beside an item once it has been shown on a display.</p>
 
 {% if module %}

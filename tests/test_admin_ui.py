@@ -25,6 +25,15 @@ def test_every_page_renders(server):
     assert server.client.get("/displays/99").status_code == 404
 
 
+def test_phone_layout_of_content_and_the_more_button(server):
+    """The Content table scrolls in its own box, and the app's <details> look stays off the bottom nav's More."""
+    server.add_content("News")
+    page = server.client.get("/content").text
+    assert '<div class="scroll-x">\n<table>' in page
+    css = server.client.get("/static/vitalsigns.css").text
+    assert "\nmain details {" in css and "\ndetails {" not in css
+
+
 def test_dashboard_is_an_overview_and_display_page_has_the_settings(server):
     server.poll()
     dashboard = server.client.get("/").text
