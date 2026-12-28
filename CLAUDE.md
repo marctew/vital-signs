@@ -25,7 +25,7 @@ Public at https://vitalsigns.marctew.co.uk through the Cloudflare tunnel (cloudf
 - REST only between agent and server. No WebSocket, no MQTT. The agent polls. (The server alone may talk MQTT to Home Assistant: `server/ha_mqtt.py`.)
 - Everything the agent shows is a URL in its own tab. Content is not iframed, with one exception Marc chose on 2026-10-04: split screens (`server/split.py`) put several content items in iframes on a grid on a server page, and the agent strips frame-blocking headers for those tabs.
 - Admin pages run under a strict Content-Security-Policy (`du_web.security_headers`): no inline `<script>` or `on…=` in templates. Put code in `server/static/`, and pass data in a `<script type="application/json">`. What screens show (`DISPLAY_BLUEPRINTS` in `server/__init__.py`) is exempt.
-- Use the shared classes in templates; `vitalsigns.css` never styles a bare element. `server/du_web.py`, `server/static/design/` and `templates/macros/` come from Design Uniformity: never edit them.
+- Use the shared classes in templates; `vitalsigns.css` never styles a bare element. `server/du_web.py`, `server/du_mqtt.py`, `server/static/design/` and `templates/macros/` come from Design Uniformity: never edit them.
 - UI routes and the control API both go through `server/services.py`. Add operations there, not in the route.
 - Changing the poll request or response means updating `shared/API.md` and, if old peers would break, bumping `PROTOCOL_VERSION`.
 - Nothing may assume two displays, portrait, or 1080 x 2560. Nothing e-ink may assume four colours or 800 x 480: the size comes from the device and the inks from `eink.MODELS`.

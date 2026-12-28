@@ -481,7 +481,7 @@ def settings():
         else:
             ha_mqtt.save_settings(db, request.form)
             if ha_mqtt.bridge is not None:
-                ha_mqtt.bridge.reload()
+                ha_mqtt.bridge.wake()
             flash("Saved. The connection status below updates within a few seconds; refresh to see it.", "ok")
         return redirect(url_for("ui.settings"))
     status = ha_mqtt.bridge.status if ha_mqtt.bridge is not None else "Not running (the server was not started normally)"

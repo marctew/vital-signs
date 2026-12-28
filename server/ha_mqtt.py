@@ -7,16 +7,19 @@ and Home Assistant can switch screens, change playlists and press buttons.
 
 If the server stops, the broker marks everything unavailable (its last will),
 which is how Home Assistant tells "the server is down" from "a Pi is down".
+
+Design Uniformity's du_mqtt.py keeps the connection. Home Assistant knows every
+entity by the ids and topics here: change one and its history is lost.
 """
 import json
 import logging
 import re
-import threading
 from datetime import datetime, timezone
 
 from . import db as database
 from . import eink, services
 from . import messages as sent
+from .du_mqtt import Bridge, Broker
 
 log = logging.getLogger("server.ha_mqtt")
 
@@ -360,137 +363,40 @@ def handle_command(db, topic, payload):
     return None
 
 
-class Bridge(threading.Thread):
-    """Keeps Home Assistant in step with the server over one MQTT connection."""
-
-    def __init__(self, db_path):
-        super().__init__(name="ha-mqtt", daemon=True)
-        self.db_path = db_path
-        self.client = None
-        self.settings = None
-        self.connected = False
-        self.status = "Not set up"
-        self.published = {}         # topic -> payload last sent on this connection
-        self._changed = threading.Event()
-        self._halt = threading.Event()
-
-    def reload(self):
-        """Settings were saved: reconnect with them on the next pass."""
-        self._changed.set()
-
-    def stop(self):
-        self._halt.set()
-        self._changed.set()
-
-    # --- connection -----------------------------------------------------------
-
-    def _disconnect(self):
-        if self.client is not None:
+def link(db_path):
+    """The connection to Home Assistant, ready to start(). Everything here runs on its own thread, and opens the database
+    afresh each time: a locked one costs a pass, not the connection."""
+    def inside(what):
+        def call(*args):
+            db = database.connect(db_path)
             try:
-                if self.connected:
-                    self.client.publish(STATUS_TOPIC, "offline", qos=1, retain=True)
-                self.client.loop_stop()
-                self.client.disconnect()
-            except Exception:       # shutting a broken connection must never raise
-                pass
-        self.client, self.connected, self.published = None, False, {}
-
-    def _connect(self, settings):
-        import paho.mqtt.client as mqtt
-        client = mqtt.Client(mqtt.CallbackAPIVersion.VERSION2, client_id="vitalsigns-server")
-        if settings["username"]:
-            client.username_pw_set(settings["username"], settings["password"])
-        client.will_set(STATUS_TOPIC, "offline", qos=1, retain=True)
-        client.on_connect = self._on_connect
-        client.on_disconnect = self._on_disconnect
-        client.on_message = self._on_message
-        client.reconnect_delay_set(min_delay=2, max_delay=60)
-        self.status = f"Connecting to {settings['host']}:{settings['port']}"
-        client.connect_async(settings["host"], settings["port"], keepalive=30)
-        client.loop_start()
-        self.client = client
-
-    def _on_connect(self, client, userdata, flags, reason_code, properties=None):
-        if getattr(reason_code, "is_failure", False):
-            self.connected = False
-            self.status = f"The broker refused the connection: {reason_code}"
-            log.warning("MQTT: %s", self.status)
-            return
-        self.connected, self.published = True, {}       # send everything again on a fresh connection
-        self.status = "Connected"
-        log.info("MQTT: connected to %s", self.settings["host"])
-        client.publish(STATUS_TOPIC, "online", qos=1, retain=True)
-        client.subscribe([(f"{BASE}/+/+/set/#", 1), (f"{BASE}/+/+/press/#", 1)])
-
-    def _on_disconnect(self, client, userdata, flags, reason_code, properties=None):
-        if self.connected:
-            log.warning("MQTT: connection lost (%s); retrying", reason_code)
-        self.connected = False
-        if self.status == "Connected":
-            self.status = f"Connection lost ({reason_code}); retrying"
-
-    def _on_message(self, client, userdata, message):
-        db = database.connect(self.db_path)
-        try:
-            done = handle_command(db, message.topic, message.payload.decode("utf-8", "replace"))
-            if done:
-                log.info("From Home Assistant: %s", done)
-                self._changed.set()         # reflect the change back without waiting for the next pass
-        finally:
-            db.close()
-
-    # --- keeping Home Assistant up to date ----------------------------------------
-
-    def sync(self, db):
-        """Publish whatever differs from what this connection last sent. Returns how many messages went out."""
-        wanted = build_messages(db, self.settings["prefix"])
-        sent = 0
-        for topic, payload in wanted.items():
-            if self.published.get(topic) != payload:
-                self.client.publish(topic, payload, qos=1, retain=True)
-                self.published[topic] = payload
-                sent += 1
-        # Entities for Pis and displays that no longer exist are removed by clearing their config.
-        known = set(json.loads(dict(db.execute("SELECT key, value FROM settings WHERE key = 'mqtt_discovered'").fetchall())
-                               .get("mqtt_discovered", "[]")))
-        configs = {t for t in wanted if t.endswith("/config")}
-        for topic in known - configs:
-            self.client.publish(topic, "", qos=1, retain=True)
-            self.published.pop(topic, None)
-            sent += 1
-        if known != configs:
-            db.execute("INSERT INTO settings (key, value) VALUES ('mqtt_discovered', ?)"
-                       " ON CONFLICT(key) DO UPDATE SET value = excluded.value", (json.dumps(sorted(configs)),))
-            db.commit()
-        return sent
-
-    def run(self):
-        while not self._halt.is_set():
-            db = None
-            try:
-                db = database.connect(self.db_path)     # inside the try: a locked database costs one pass, not the thread
-                settings = load_settings(db)
-                if settings != self.settings:
-                    self._disconnect()
-                    self.settings = settings
-                    if settings["enabled"] and settings["host"]:
-                        try:
-                            self._connect(settings)
-                        except Exception as e:      # paho missing, bad host name, and so on
-                            self.status = f"Could not start: {e}"
-                            log.warning("MQTT: %s", self.status)
-                    else:
-                        self.status = "Switched off" if settings["host"] else "Not set up"
-                if self.client is not None and self.connected:
-                    self.sync(db)
-            except Exception:
-                log.exception("MQTT: sync failed")
+                return what(db, *args)
             finally:
-                if db is not None:
-                    db.close()
-            self._changed.wait(SYNC_SECONDS)
-            self._changed.clear()
-        self._disconnect()
+                db.close()
+        return call
+
+    def broker(db):
+        s = load_settings(db)
+        return Broker(s["host"], s["port"], s["username"], s["password"]) if s["enabled"] else None
+
+    def command(db, topic, payload):
+        done = handle_command(db, topic, payload)
+        if done:
+            log.info("From Home Assistant: %s", done)
+
+    def known(db):
+        row = db.execute("SELECT value FROM settings WHERE key = 'mqtt_discovered'").fetchone()
+        return json.loads(row[0]) if row else []
+
+    def know(db, topics):
+        db.execute("INSERT INTO settings (key, value) VALUES ('mqtt_discovered', ?)"
+                   " ON CONFLICT(key) DO UPDATE SET value = excluded.value", (json.dumps(topics),))
+        db.commit()
+
+    return Bridge("vitalsigns-server", broker=inside(broker), command=inside(command), available=STATUS_TOPIC,
+                  messages=inside(lambda db: build_messages(db, load_settings(db)["prefix"])),
+                  subscribe=[f"{BASE}/+/+/set/#", f"{BASE}/+/+/press/#"], every=SYNC_SECONDS,
+                  known=(inside(known), inside(know)))
 
 
 bridge = None       # the running Bridge, when the server was started with python -m server
@@ -498,6 +404,5 @@ bridge = None       # the running Bridge, when the server was started with pytho
 
 def start(app):
     global bridge
-    bridge = Bridge(app.config["DB_PATH"])
-    bridge.start()
+    bridge = link(app.config["DB_PATH"]).start()
     return bridge

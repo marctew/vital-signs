@@ -1,10 +1,12 @@
 """Home Assistant over MQTT: what is announced, what is published, and what commands do."""
 import json
+from types import SimpleNamespace
 
 import pytest
 
 from server import db as database
 from server import ha_mqtt
+from server.du_mqtt import Broker
 
 HEALTH = {"temperature_c": 52.3, "memory_used_percent": 31, "disk_used_percent": 18, "load": 0.4,
           "wifi_signal_dbm": -55, "under_voltage": False, "throttled": False}
@@ -97,31 +99,59 @@ class FakeClient:
         self.sent.append((topic, payload, retain))
 
 
-def test_bridge_publishes_changes_only_and_removes_forgotten_displays(home):
+@pytest.fixture
+def bridge(home):
+    """The bridge as if connected, with what it sends kept in bridge.sent."""
+    b = ha_mqtt.link(home[0].app.config["DB_PATH"])
+    b._client = FakeClient()
+
+    def sync():
+        b._client.sent.clear()
+        b._sync()
+        return b._client.sent
+    b.sync = sync
+    return b
+
+
+def test_bridge_publishes_changes_only_and_removes_forgotten_displays(home, bridge):
     server, conn = home
-    bridge = ha_mqtt.Bridge(server.app.config["DB_PATH"])
-    bridge.client, bridge.settings = FakeClient(), {"prefix": "homeassistant"}
-    first = bridge.sync(conn)
-    assert first > 20 and all(retain for _, _, retain in bridge.client.sent)
-    assert bridge.sync(conn) == 0, "nothing changed, nothing sent"
+    first = bridge.sync()
+    assert len(first) > 20 and all(retain for _, _, retain in first)
+    assert bridge.sync() == [], "nothing changed, nothing sent"
 
     server.client.put("/api/v1/displays/1/assignment", json={"playlist": "Main"})
-    bridge.client.sent.clear()
-    assert bridge.sync(conn) == 1 and bridge.client.sent[0][0] == "vitalsigns/display/1/state"
+    assert [t for t, _, _ in bridge.sync()] == ["vitalsigns/display/1/state"]
 
     server.post("/playlists", name="Night")         # the playlist selectors gain an option
-    bridge.client.sent.clear()
-    bridge.sync(conn)
-    assert sorted(t for t, _, _ in bridge.client.sent) == [
+    assert sorted(t for t, _, _ in bridge.sync()) == [
         "homeassistant/select/vitalsigns_display_1_playlist/config", "homeassistant/select/vitalsigns_display_2_playlist/config"]
 
     conn.execute("DELETE FROM displays WHERE id = 2")
     conn.commit()
-    bridge.client.sent.clear()
-    bridge.sync(conn)
-    cleared = [t for t, payload, _ in bridge.client.sent if payload == ""]
+    cleared = [t for t, payload, _ in bridge.sync() if payload == ""]
     assert "homeassistant/switch/vitalsigns_display_2_screen/config" in cleared and len(cleared) == 10
     assert not any("display_1" in t for t in cleared)
+
+
+def test_a_display_forgotten_while_the_server_was_off_is_removed(home, bridge):
+    server, conn = home
+    bridge.sync()
+    conn.execute("DELETE FROM displays WHERE id = 2")
+    conn.commit()
+    after = ha_mqtt.link(server.app.config["DB_PATH"])
+    after._client = FakeClient()
+    after._sync()
+    assert len([t for t, payload, _ in after._client.sent if payload == ""]) == 10
+
+
+def test_where_it_connects(home):
+    server, conn = home
+    bridge = ha_mqtt.link(server.app.config["DB_PATH"])
+    assert bridge._broker() is None
+    server.post("/settings", enabled="on", host="192.168.4.121", port="1884", username="vs", password="secret")
+    assert bridge._broker() == Broker("192.168.4.121", 1884, "vs", "secret")
+    server.post("/settings", host="192.168.4.121", port="1884", username="vs")
+    assert bridge._broker() is None, "switched off"
 
 
 def test_settings_page(server):
@@ -154,14 +184,27 @@ def test_bridge_survives_a_locked_database(home, monkeypatch):
 
     monkeypatch.setattr(database, "connect", flaky)
     monkeypatch.setattr(ha_mqtt, "SYNC_SECONDS", 0.01)
-    bridge = ha_mqtt.Bridge(server.app.config["DB_PATH"])
-    bridge.start()
+    bridge = ha_mqtt.link(server.app.config["DB_PATH"]).start()
     try:
         deadline = time.time() + 5
         while len(calls) < 3 and time.time() < deadline:
             time.sleep(0.01)
-        assert len(calls) >= 3 and bridge.is_alive()
+        assert len(calls) >= 3 and bridge.status == "Switched off"
     finally:
-        bridge._halt.set()
-        bridge._changed.set()
-        bridge.join(5)
+        bridge.stop()
+
+
+def test_a_command_the_broker_kept_does_nothing(home, bridge):
+    """A retained "reboot" rebooted the Pi, again at every reconnect."""
+    server, conn = home
+
+    def press(topic, payload, retain=False):
+        bridge._heard(bridge._client, None, SimpleNamespace(topic=topic, payload=payload, retain=retain))
+        bridge._do_commands()
+    press("vitalsigns/agent/1/press/reboot", b"PRESS", retain=True)
+    press("vitalsigns/display/1/set/screen", b"OFF", retain=True)
+    assert server.poll()["commands"] == [] and server.client.get("/api/v1/displays/1").json["power_override"] != "off"
+    press("vitalsigns/agent/1/press/reboot", b"PRESS")
+    press("vitalsigns/display/1/set/screen", b"OFF")
+    assert [c["type"] for c in server.poll()["commands"]] == ["reboot"]
+    assert server.client.get("/api/v1/displays/1").json["power_override"] == "off"
