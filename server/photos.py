@@ -49,6 +49,17 @@ def list_photos(album):
             for p in sorted(folder.iterdir(), key=lambda p: p.name.lower()) if FILE_RE.match(p.name)]
 
 
+def read_picture(filename, data):
+    """An uploaded picture, turned the right way up and scaled down. Raises ServiceError if it isn't a usable image."""
+    try:
+        image = Image.open(io.BytesIO(data))
+        image = ImageOps.exif_transpose(image)      # phones store rotation separately
+        image.thumbnail((MAX_SIDE, MAX_SIDE))
+        return image.convert("RGB")
+    except (UnidentifiedImageError, OSError, ValueError, Image.DecompressionBombError):
+        raise ServiceError(f"{filename} is not a picture this server can read (JPEG, PNG and WebP work)")
+
+
 def save_photo(album, filename, data):
     """Store one uploaded picture in an album. Raises ServiceError if it is not a usable image."""
     folder = album_dir(album)
@@ -56,13 +67,7 @@ def save_photo(album, filename, data):
         raise ServiceError("No such album", 404)
     if len(list_photos(album)) >= MAX_PHOTOS:
         raise ServiceError(f"An album holds at most {MAX_PHOTOS} photos")
-    try:
-        image = Image.open(io.BytesIO(data))
-        image = ImageOps.exif_transpose(image)      # phones store rotation separately
-        image.thumbnail((MAX_SIDE, MAX_SIDE))
-        image = image.convert("RGB")
-    except (UnidentifiedImageError, OSError, ValueError, Image.DecompressionBombError):
-        raise ServiceError(f"{filename} is not a picture this server can read (JPEG, PNG and WebP work)")
+    image = read_picture(filename, data)
     stem = re.sub(r"[^A-Za-z0-9 _()-]+", "-", filename.rsplit("/", 1)[-1].rsplit("\\", 1)[-1].rsplit(".", 1)[0]).strip("-. ") or "photo"
     name, n = f"{stem[:80]}.jpg", 1
     while (folder / name).exists():

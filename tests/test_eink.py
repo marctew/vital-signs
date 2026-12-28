@@ -657,6 +657,7 @@ def test_an_old_database_is_upgraded(make_server):
     upgraded = make_server()
     assert [d["kind"] for d in upgraded.client.get("/api/v1/displays").json["displays"]] == ["screen", "screen"]
     assert upgraded.client.post("/api/v1/displays/pi:Left/override", json={"content": "News"}).status_code == 200
+    assert upgraded.client.post("/api/v1/displays/pi:Left/override", json={"title": "Tea is ready"}).status_code == 200
     device = Device(upgraded)
     device.adopt()
     assert device.wake().status_code == 200

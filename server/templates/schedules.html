@@ -1,54 +1,48 @@
 {% extends "base.html" %}
 {% from "_timeline.html" import timeline with context %}
+{% block title %}Schedules · Vital Signs{% endblock %}
 {% block main %}
-<h1>Schedules</h1>
-<p class="muted">A schedule is a named period: a start time, an end time and the days it applies.
-On the <a href="{{ url_for('ui.dashboard') }}">Displays</a> page a schedule can be used two ways: under <strong>Screen power</strong>
-the screen is on during any ticked schedule and off the rest of the time, and under <strong>Playlists by time</strong> a display shows a
-different playlist while a schedule is active. Times are the Pi's local time, and an end time earlier than the start runs past midnight.</p>
-
-<table>
-  <thead><tr><th>Name</th><th>On</th><th>Off</th><th>Days</th><th>Used by</th><th></th></tr></thead>
-  <tbody>
-  {% for s in schedules %}
-    <tr>
-      <td><a href="{{ url_for('ui.schedule_edit', schedule_id=s.id) }}">{{ s.name }}</a></td>
-      <td>{{ s.on }}</td>
-      <td>{{ s.off }}</td>
-      <td>{% for n in s.days %}{{ day_names[n] }}{{ ' ' if not loop.last }}{% endfor %}</td>
-      <td>{{ s.displays | join(', ') or '—' }}</td>
-      <td>
-        <form method="post" action="{{ url_for('ui.schedule_delete', schedule_id=s.id) }}"
-              data-confirm="Delete schedule {{ s.name }}? It is removed from every display."><input type="hidden" name="csrf_token" value="{{ csrf_token() }}"><button class="danger">Delete</button></form>
-      </td>
-    </tr>
-  {% else %}
-    <tr><td colspan="6" class="muted">No schedules yet.</td></tr>
-  {% endfor %}
-  </tbody>
-</table>
-
-{% if schedules %}
-<h2>All schedules on one week</h2>
-{{ timeline(week_segments(schedules)) }}
-{% endif %}
-
-<h2>{{ 'Edit ' ~ schedule.name if schedule else 'Add a schedule' }}</h2>
-<form method="post" action="{{ url_for('ui.schedule_save', schedule_id=schedule.id) if schedule else url_for('ui.schedule_save') }}" class="stack"><input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
-  <label>Name <input name="name" value="{{ schedule.name if schedule else '' }}" placeholder="e.g. Weekday mornings" required></label>
-  <div class="row">
-    <label>On at <input type="time" name="on" value="{{ schedule.on if schedule else '07:00' }}" required></label>
-    <label>Off at <input type="time" name="off" value="{{ schedule.off if schedule else '09:00' }}" required></label>
+{{ page_header('Schedules', "Named times of the week, in the Pi's local time. A screen can be on only during one, or show another playlist while it lasts: set that on the screen's own page.") }}
+<div class="du-cols-main">
+  <div class="du-stack">
+    <section class="card">
+      <ul class="du-rows">
+        {% for s in schedules %}
+        <li class="du-row">
+          <span class="du-row-lead">{{ icon('calendar') }}</span>
+          <div class="du-row-main"><a class="block du-row-title" href="{{ url_for('ui.schedule_edit', schedule_id=s.id) }}">{{ s.name }}</a>
+            <div class="du-row-sub">{{ s.on }} to {{ s.off }}, {% for n in s.days %}{{ day_names[n] }}{{ ' ' if not loop.last }}{% endfor %}{% if s.displays %}. Used by {{ s.displays | join(', ') }}{% endif %}</div></div>
+          <div class="du-row-end"><form method="post" action="{{ url_for('ui.schedule_delete', schedule_id=s.id) }}" data-confirm="Delete schedule {{ s.name }}? It is removed from every display." data-confirm-yes="Delete"><input type="hidden" name="csrf_token" value="{{ csrf_token() }}"><button class="btn-icon" aria-label="Delete {{ s.name }}" title="Delete">{{ icon('trash') }}</button></form></div>
+        </li>
+        {% else %}
+        <li class="du-row muted">No schedules yet.</li>
+        {% endfor %}
+      </ul>
+    </section>
+    {% if schedules %}
+    <section class="card card-pad stack"><h2 class="h2">The week</h2>{{ timeline(week_segments(schedules)) }}</section>
+    {% endif %}
   </div>
-  <div class="row">
-    {% for n in range(7) %}
-    <label class="check"><input type="checkbox" name="days" value="{{ n }}" {% if (schedule and n in schedule.days) or (not schedule and n < 5) %}checked{% endif %}> {{ day_names[n] }}</label>
-    {% endfor %}
-  </div>
-  {% if schedule %}{{ timeline(week_segments([schedule])) }}{% endif %}
-  <div class="row">
-    <button class="primary">{{ 'Save' if schedule else 'Add' }}</button>
-    {% if schedule %}<a href="{{ url_for('ui.schedules') }}">Cancel</a>{% endif %}
-  </div>
-</form>
+  <section class="card card-pad stack" id="edit">
+    <h2 class="h2">{{ 'Edit ' ~ schedule.name if schedule else 'Add a schedule' }}</h2>
+    <form method="post" action="{{ url_for('ui.schedule_save', schedule_id=schedule.id) if schedule else url_for('ui.schedule_save') }}" class="stack form"><input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
+      <label class="field"><span class="label">Name</span><input name="name" value="{{ schedule.name if schedule else '' }}" placeholder="Weekday mornings" required class="input"></label>
+      <div class="line">
+        <label class="field grow"><span class="label">On at</span><input type="time" name="on" value="{{ schedule.on if schedule else '07:00' }}" required class="input"></label>
+        <label class="field grow"><span class="label">Off at</span><input type="time" name="off" value="{{ schedule.off if schedule else '09:00' }}" required class="input"></label>
+      </div>
+      <p class="hint">An end earlier than the start runs past midnight.</p>
+      <div class="row">
+        {% for n in range(7) %}
+        <label class="check"><input type="checkbox" name="days" value="{{ n }}" {% if (schedule and n in schedule.days) or (not schedule and n < 5) %}checked{% endif %}> {{ day_names[n] }}</label>
+        {% endfor %}
+      </div>
+      {% if schedule %}{{ timeline(week_segments([schedule])) }}{% endif %}
+      <div class="row">
+        <button class="btn btn-primary">{{ 'Save' if schedule else 'Add' }}</button>
+        {% if schedule %}<a class="btn btn-ghost" href="{{ url_for('ui.schedules') }}">Cancel</a>{% endif %}
+      </div>
+    </form>
+  </section>
+</div>
 {% endblock %}

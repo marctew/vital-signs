@@ -1,0 +1,43 @@
+{#- A notice or a photo sent to a screen (server/messages.py). A display page: it has the displays' look
+    (pages/_shared), not the admin UI's. -#}
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <title>{{ 'Photo' if message.photo else message.title }}</title>
+  <link rel="stylesheet" href="/pages/_shared/module.css">
+  <style>
+    {% if message.photo %}
+    html, body { margin: 0; height: 100%; background: {{ '#fff' if eink else '#000' }}; }
+    img { display: block; width: 100vw; height: 100vh; object-fit: contain; }
+    {% else %}
+    .m-body { display: flex; align-items: center; }
+    #text { width: 100%; text-align: center; line-height: 1.2; font-weight: 600; overflow-wrap: break-word; }
+    #text p { margin: 0; }
+    #text .title { font-weight: 700; }
+    #text .line { margin-top: 0.5em; font-size: 0.6em; color: var(--muted); }
+    #text .icon { display: block; width: 1.5em; height: 1.5em; margin: 0 auto 0.35em; color: var(--accent); }
+    #text .art { display: block; width: 4em; height: 4em; margin: 0 auto 0.5em; object-fit: cover; border-radius: 0.2em; }
+    {% endif %}
+  </style>
+</head>
+<body>
+  {% if message.photo %}
+  <img src="/pages/on-screen/{{ message.photo }}" alt="">
+  <script src="/pages/_shared/vitalsigns.js"></script>
+  {% else %}
+  <div class="m"><div class="m-body" id="body"><div id="text">
+    {% if message.image %}<img class="art" src="{{ message.image }}" alt="">
+    {% elif glyph %}<svg class="icon" aria-hidden="true"><use href="/static/design/icons.svg#{{ glyph }}"></use></svg>{% endif %}
+    <p class="title">{{ message.title }}</p>
+    {% for line in (message.text or '').splitlines() %}<p class="line">{{ line }}</p>{% endfor %}
+  </div></div></div>
+  <script src="/pages/_shared/vitalsigns.js"></script>
+  <script>
+    var body = document.getElementById('body'), text = document.getElementById('text'), art = text.querySelector('.art');
+    if (art) art.addEventListener('error', function () { art.remove(); VS.fitBlock(text, body); });
+    VS.onResize(function () { VS.fitBlock(text, body); });
+  </script>
+  {% endif %}
+</body>
+</html>

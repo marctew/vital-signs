@@ -23,7 +23,7 @@ from urllib.parse import parse_qsl, urlencode, urlsplit, urlunsplit
 from PIL import Image, ImageDraw, ImageFont, ImageOps
 
 from . import db as database
-from . import services
+from . import messages, services
 from .services import ServiceError
 
 log = logging.getLogger("server.eink")
@@ -502,9 +502,12 @@ def _item(row, source, until=None):
     }
 
 
-def _url_item(url, until):
-    return {"key": "url:" + hashlib.sha1(url.encode()).hexdigest()[:12], "content_id": None, "name": url, "url": url,
-            "zoom": 1.0, "css": "", "kind": "url", "module": "", "dither": "dither", "refresh": 0,
+def _url_item(url, until, message=None):
+    """An override that isn't a content item: an address, or a notice or photo sent to the screen."""
+    words = message is not None and not (message.get("photo") or message.get("image"))
+    return {"key": "url:" + hashlib.sha1(url.encode()).hexdigest()[:12], "content_id": None,
+            "name": messages.label(message) if message else url, "url": url,
+            "zoom": 1.0, "css": "", "kind": "url", "module": "", "dither": "none" if words else "dither", "refresh": 0,
             "source": "override", "until": until}
 
 
@@ -526,7 +529,8 @@ def current(db, display_id, now, min_interval=0):
         row = None
         if override["content_id"]:
             row = db.execute("SELECT * FROM content_items WHERE id = ?", (override["content_id"],)).fetchone()
-        return _item(row, "override", override["expires_at"]) if row else _url_item(override["url"], override["expires_at"])
+        return (_item(row, "override", override["expires_at"]) if row else
+                _url_item(override["url"], override["expires_at"], messages.load(override["message"])))
 
     when = datetime.fromtimestamp(now)
     playlist_id, source = None, "playlist"

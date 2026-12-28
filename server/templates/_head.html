@@ -1,0 +1,13 @@
+{#- What every page has in <head>: the theme (before first paint), the shared CSS, Vital Signs' own, and the icons
+    and home-screen tags (Design Uniformity PWA-ICONS.md 2). theme-color comes from partials/theme_head.html. -#}
+  {% include "partials/theme_head.html" %}
+  <link rel="stylesheet" href="{{ url_for('static', filename='design/uniform.css') }}">
+  <link rel="stylesheet" href="{{ url_for('static', filename='design/accents.css') }}">
+  <link rel="stylesheet" href="{{ url_for('static', filename='vitalsigns.css') }}">
+  <link rel="icon" href="{{ url_for('static', filename='img/icon.svg') }}" type="image/svg+xml">
+  <link rel="icon" href="{{ url_for('static', filename='favicon.ico') }}" sizes="32x32">
+  <link rel="apple-touch-icon" href="{{ url_for('static', filename='apple-touch-icon.png', v=app_version) }}">
+  <meta name="apple-mobile-web-app-title" content="Vital Signs">
+  <meta name="apple-mobile-web-app-capable" content="yes">
+  <meta name="apple-mobile-web-app-status-bar-style" content="black-translucent">
+  <link rel="manifest" href="{{ url_for('static', filename='manifest.json', v=app_version) }}">

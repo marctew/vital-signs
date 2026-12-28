@@ -34,15 +34,15 @@ def test_every_playlist_gets_a_rotation_that_follows_it(server):
 def test_rotation_goes_in_a_split_but_not_in_a_playlist_or_the_bin(server):
     a = server.add_content("A")
     playlist_id = playlist_with(server, "Info", a)
-    editor = server.client.get("/content").text
+    editor = server.client.get("/content?add=split").text
     rotation = server.ids()["Info (rotating)"]
-    assert f"var hideable = [{rotation}];" in editor, "a rotating cell can hide when all its items are empty"
+    assert f'"hideable": [{rotation}]' in editor, "a rotating cell can hide when all its items are empty"
     assert "Split screen: Info (rotating)" in save_split(server, "/content/split", "Wall", "2x4", [pane(rotation, 0, 0, 2, 1)]).text
     html = server.client.get(f"/split/{server.ids()['Wall']}/?display=Left").text
     assert f'src="/rotate/{rotation}/?display=Left"' in html, "display details are passed down"
 
     assert "Choose a content item" in server.post(f"/playlists/{playlist_id}/items", content_id=str(rotation)).text
-    assert "(rotating)" not in server.client.get(f"/playlists/{playlist_id}").text.split("<h2>Add item</h2>")[1]
+    assert "(rotating)" not in server.client.get(f"/playlists/{playlist_id}").text.split(">Add item</h2>")[1].split("</form>")[0]
     server.post(f"/content/{rotation}/delete")
     assert "Info (rotating)" in server.ids(), "removed only by deleting its playlist"
     r = server.client.get(f"/content/{rotation}")
@@ -70,8 +70,8 @@ def test_rotation_is_a_local_url_for_the_agent(server):
 def test_send_to_screen(server):
     server.poll()
     page = server.client.get("/send?url=https%3A%2F%2Fexample.com%2Frecipe").text
-    assert 'value="https://example.com/recipe"' in page and "Send to Left" in page and "Send to all" in page
-    bookmark = html.unescape(page.split('class="button" href="')[1].split('"')[0])
+    assert 'value="https://example.com/recipe"' in page and ">Left</label>" in page and ">All</label>" in page
+    bookmark = html.unescape(page.split('class="btn btn-ghost" href="')[1].split('"')[0])
     assert bookmark.startswith("javascript:void(window.open('http://localhost/send?url='+encodeURIComponent(location.href)")
 
     page = server.post("/send", url="https://example.com/recipe", minutes="30", display="1").text

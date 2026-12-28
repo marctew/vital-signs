@@ -18,7 +18,7 @@ from datetime import datetime
 
 import requests
 
-from . import glances
+from . import glances, messages
 from .services import ServiceError
 
 log = logging.getLogger("server.awtrix")
@@ -573,7 +573,11 @@ def desired(db, display_id, now, data_dir, state, dev=None):
         row = db.execute("SELECT * FROM content_items WHERE id = ?", (ov["content_id"],)).fetchone() \
             if ov["content_id"] else None
         pages = item_pages(row, now)[0] if row else None
-        if pages:
+        message = messages.load(ov["message"])
+        if message:
+            icon = messages.ICONS[message["icon"]][2] if message.get("icon") in messages.ICONS else "notice"
+            override = glances.page(" · ".join([messages.label(message), *(message.get("text") or "").splitlines()]), icon)
+        elif pages:
             override = dict(pages[0])
         else:
             override = glances.page(row["name"] if row else "Override", "notice")

@@ -9,7 +9,7 @@ from flask import (Blueprint, abort, current_app, flash, jsonify, redirect, rend
 
 from shared.protocol import start_update
 
-from . import auth, awtrix, eink, ha_mqtt, localpages, modules, services
+from . import auth, awtrix, eink, ha_mqtt, localpages, messages, modules, services
 from .db import get_db
 
 bp = Blueprint("ui", __name__)
@@ -30,6 +30,11 @@ def clock_filter(when):
         return ""
     then = datetime.fromtimestamp(when)
     return then.strftime("%H:%M") if then.date() == datetime.now().date() else then.strftime("%a %H:%M")
+
+
+@bp.app_template_filter("showing")
+def showing_filter(d):
+    return d["showing"]
 
 
 @bp.errorhandler(services.ServiceError)
@@ -54,11 +59,78 @@ def _float(value, default=1.0):
 
 # --- dashboard --------------------------------------------------------------
 
+def _well(d):
+    return d["online"] and d["browser"] != "down" and not d["errors"] and d["placement_ok"] is not False
+
+
+def attention(displays, agents):
+    """What needs a look, worst first: {"title", "body", "tone", "href", "action"}. A Pi that's gone quiet is one
+    problem, however many screens it has."""
+    needs, warnings = [], []
+    devices = url_for("ui.devices")
+    by_agent = {}
+    for d in displays:
+        by_agent.setdefault(d["agent_id"], []).append(d)
+    for agent in agents:
+        mine = by_agent.get(agent["id"], [])
+        one = mine[0] if len(mine) == 1 else None
+        href = url_for("ui.display", display_id=one["id"]) if one else devices
+        name = one["name"] if one else agent["hostname"]
+        if not agent["online"]:
+            battery = one["eink"]["battery_percent"] if one and one["kind"] == "eink" and not one["eink"]["mains"] else None
+            body = f"Last heard {clock_filter(agent['last_seen'])}" if agent["last_seen"] else "Never heard from"
+            if len(mine) > 1:
+                body = f"{', '.join(d['name'] for d in mine)}. {body}"
+            needs.append({"title": f"{name} has gone quiet", "tone": "danger", "href": href, "action": "Open",
+                          "body": body + (f", battery was {battery}%" if battery is not None else "")})
+            continue
+        for d in mine:
+            link = {"href": url_for("ui.display", display_id=d["id"]), "action": "Open"}
+            if d["errors"]:
+                e = d["errors"][0]
+                more = len(d["errors"]) - 1
+                warnings.append({"title": f"{d['name']} can't show {e.get('name') or e.get('url')}",
+                                 "body": f"{e.get('error')}" + (f", and {more} more" if more else ""), "tone": "", **link})
+            elif d["browser"] == "down":
+                warnings.append({"title": f"{d['name']}'s browser is restarting", "body": "", "tone": "", **link})
+            elif d["placement_ok"] is False:
+                warnings.append({"title": f"{d['name']}'s window isn't filling its screen", "body": "", "tone": "", **link})
+            if d["kind"] == "eink" and not d["eink"]["mains"] and (d["eink"]["battery_percent"] or 100) < 20:
+                warnings.append({"title": f"{d['name']} needs charging", "tone": "",
+                                 "body": f"Its battery is at {d['eink']['battery_percent']}%", **link})
+        if agent["kind"] == "pi":
+            for fact in agent["facts"]:
+                if fact["warn"]:
+                    warnings.append({"title": f"{agent['hostname']} needs a look", "body": f"{fact['label']}: {fact['value']}",
+                                     "tone": "", "href": devices, "action": "Open"})
+    drifted = [a["hostname"] for a in agents if a["version_drift"] and a["online"]]
+    quiet = [{"title": "Update ready", "tone": "quiet", "href": devices, "action": "Open",
+              "body": f"{', '.join(drifted)} {'is' if len(drifted) == 1 else 'are'} on another version from the server"}] if drifted else []
+    return needs + warnings + quiet
+
+
+def _summary(displays):
+    well, total = sum(1 for d in displays if _well(d)), len(displays)
+    if not total:
+        return None
+    if well == total:
+        return "It's showing what it should." if total == 1 else f"All {total} are showing what they should."
+    return f"{well} of {total} {'is' if well == 1 else 'are'} showing what they should." if total > 1 else "It needs a look."
+
+
 @bp.get("/")
 def dashboard():
     db = get_db()
-    return render_template("dashboard.html", displays=services.list_displays(db), agents=services.list_agents(db),
-                           pending=eink.pending_devices(db))
+    displays, agents = services.list_displays(db), services.list_agents(db)
+    return render_template("dashboard.html", displays=sorted(displays, key=_well),      # poorly ones first
+                           needs=attention(displays, agents),
+                           summary=_summary(displays), pending=eink.pending_devices(db), send=send_choices(db))
+
+
+@bp.get("/settings/devices")
+def devices():
+    """The Pis, e-ink devices and pixel clocks behind the screens: their health, updates, and adding one."""
+    return render_template("devices.html", agents=services.list_agents(get_db()))
 
 
 @bp.get("/displays/<int:display_id>")
@@ -268,24 +340,56 @@ def awtrix_screen(display_id):
 _URL_IN_TEXT = re.compile(r"https?://[^\s<>\"']+")
 
 
+def send_choices(db, kind="notice", text="", url="", to=None):
+    """What the Send form (_send_form.html) needs."""
+    return {"kind": kind, "text": text, "url": url, "to": to, "icons": messages.ICONS, "content": services.list_content(db)}
+
+
+def _send_what(form):
+    """What the Send form asks for, as push_override's arguments. A link when it doesn't say, as before 1.2."""
+    kind = form.get("kind") or "link"
+    if kind == "notice":
+        return kind, {"url": None, "message": messages.notice(text=form.get("text"), icon=form.get("icon"))}
+    if kind == "photo":
+        f = request.files.get("photo")
+        if f is None or not f.filename:
+            raise services.ServiceError("Choose a photo to send")
+        return kind, {"url": None, "message": messages.photo(f.filename, f.read())}
+    if kind == "content":
+        return kind, {"url": None, "content_id": form.get("content_id") or "0"}
+    return "link", {"url": services.check_url((form.get("url") or "").strip())}
+
+
 @bp.route("/send", methods=["GET", "POST"])
 def send():
-    """Put a web page on a display for a while, from a phone, a bookmark or a share menu."""
+    """Put a notice, a photo, a page or a link on a display for a while, from a phone, a bookmark or a share menu."""
     db = get_db()
     if request.method == "POST":
-        url = (request.form.get("url") or "").strip()
-        target = request.form.get("display")
-        displays = services.list_displays(db) if target == "all" else [services.get_display(db, target or "0")]
+        everywhere = request.form.get("display") == "all"
+        displays = services.list_displays(db) if everywhere else [services.get_display(db, request.form.get("display") or "0")]
+        kind, what = _send_what(request.form)
+        if kind in ("photo", "link"):       # a pixel clock has no room for a picture or a web page
+            able = [d for d in displays if d["kind"] != "awtrix"]
+            if not able:
+                raise services.ServiceError(f"A pixel clock can't show a {'photo' if kind == 'photo' else 'web page'}. Send it a notice instead")
+            displays = able
+        minutes = request.form.get("minutes") or "15"
         for d in displays:
-            services.push_override(db, d["id"], url, request.form.get("minutes") or 15)
-        names = ", ".join(d["name"] for d in displays)
-        flash(f"Showing on {names} for {request.form.get('minutes') or 15} minutes.", "ok")
-        return redirect(url_for("ui.send"))
-    # A share menu may put the address in "text" (sometimes after the page's title).
+            services.push_override(db, d["id"], minutes=minutes, **what)
+        names, later = ", ".join(d["name"] for d in displays), [d["name"] for d in displays if d["kind"] == "eink"]
+        flash(f"Showing on {names} for {minutes} minutes." +
+              (f" {', '.join(later)} will change when it next wakes." if later else ""), "ok")
+        return redirect(url_for("ui.dashboard" if request.form.get("from") == "displays" else "ui.send"))
+    # A share menu may put the address in "text" (sometimes after the page's title); words with no address are a notice.
     shared = " ".join(request.args.get(k, "") for k in ("url", "text"))
     found = _URL_IN_TEXT.search(shared)
+    words = "\n".join(filter(None, (request.args.get(k, "").strip() for k in ("title", "text"))))
+    asked = request.args.get("kind")
+    choices = send_choices(db, kind="link" if found else asked if asked in ("photo", "content", "link") else "notice",
+                           text="" if found else words[:messages.MAX_TITLE + messages.MAX_TEXT],
+                           url=found.group(0) if found else "", to=request.args.get("to", type=int))
     opener = f"window.open('{request.host_url}send?url='+encodeURIComponent(location.href),'vitalsigns','width=440,height=680')"
-    return render_template("send.html", displays=services.list_displays(db), url=found.group(0) if found else "",
+    return render_template("send.html", displays=services.list_displays(db), send=choices,
                            bookmarklet=f"javascript:void({opener})")
 
 
@@ -393,7 +497,7 @@ def update_all():
     start_update(current_app.config["VS"]["data_dir"] / "update.log")
     flash(f"Update started on the server and {count} agent(s). Anything with changes to pick up "
           "restarts itself in the next minute; the page may be briefly unavailable.", "ok")
-    return redirect(url_for("ui.dashboard"))
+    return redirect(url_for("ui.devices"))
 
 
 @bp.post("/displays/<int:display_id>/transition")
@@ -412,7 +516,7 @@ def agent_command(agent_id, type_):
     services.queue_agent_command(db, agent["id"], type_)
     flash(f"{agent['hostname']} will restart now; its screens go dark for up to a minute." if type_ == "reboot"
           else f"Restarting the browsers on {agent['hostname']}.", "ok")
-    return redirect(url_for("ui.dashboard"))
+    return redirect(url_for("ui.devices"))
 
 
 @bp.post("/agents/<int:agent_id>/delete")
@@ -420,7 +524,7 @@ def delete_agent(agent_id):
     db = get_db()
     db.execute("DELETE FROM agents WHERE id = ?", (agent_id,))
     db.commit()
-    return redirect(url_for("ui.dashboard"))
+    return redirect(url_for("ui.devices"))
 
 
 # --- content ----------------------------------------------------------------
@@ -441,6 +545,7 @@ def _content_page(item=None):
     items = db.execute("SELECT * FROM content_items ORDER BY name").fetchall()
     splits = {i["id"]: services.get_split(db, i["id"]) for i in items if i["kind"] == "split"}
     available = modules.list_modules()
+    adding = request.args.get("add") if item is None and request.args.get("add") in ("page", "split") else None
     placeable = [i for i in items if i["kind"] != "split"]
     # The module form shows for ?module=<name> (adding one) or when editing a module item.
     module = available.get(item["module"] if item and item["kind"] == "module" else request.args.get("module"))
@@ -449,7 +554,7 @@ def _content_page(item=None):
         if path.stem.isdigit():
             previews[int(path.stem)] = int(path.stat().st_mtime)
     return render_template(
-        "content.html", items=items, item=item, pages=localpages.list_pages(), previews=previews,
+        "content.html", items=items, item=item, adding=adding, pages=localpages.list_pages(), previews=previews,
         has_eink=services.has_eink(db),
         plain_items=placeable, plain_names={i["id"]: i["name"] for i in placeable},
         split_names={k: [p["name"] for p in v["panes"]] for k, v in splits.items()},

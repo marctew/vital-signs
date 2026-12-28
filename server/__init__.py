@@ -1,13 +1,23 @@
-__version__ = "1.1.1"
+__version__ = "1.2.0"
 
+import base64
+import hashlib
+import re
 from datetime import timedelta
 
 from flask import Flask, abort, has_request_context, request, send_from_directory
 from flask.sessions import SecureCookieSessionInterface
 from werkzeug.middleware.proxy_fix import ProxyFix
 
-from . import (agent_api, auth, config, control_api, dataproxy, db, device_api, health, localpages, modules, photos,
-               split, ui)
+from . import (agent_api, auth, config, control_api, dataproxy, db, device_api, du_web, health, localpages, messages,
+               modules, photos, split, ui)
+
+# The design files with script in the page. They're copied in as they are, so the policy names them by hash;
+# everything of the admin UI's own is in a file.
+INLINE_PARTIALS = ("partials/theme_head.html", "partials/theme_switch.html")
+# What a screen shows. Pages in pages/ and uploaded ones have their own scripts and load what they like, splits frame
+# them, and a Home Assistant dashboard may frame any of them, so the admin UI's policy isn't for these.
+DISPLAY_BLUEPRINTS = frozenset({"localpages", "split", "messages"})
 
 
 class _SessionInterface(SecureCookieSessionInterface):
@@ -17,6 +27,20 @@ class _SessionInterface(SecureCookieSessionInterface):
 
     def get_cookie_secure(self, app):
         return has_request_context() and (request.is_secure or auth.from_tunnel())
+
+
+def _script_sources(app):
+    """What script-src allows besides the app's own files."""
+    def sha(text):
+        return f"'sha256-{base64.b64encode(hashlib.sha256(text.encode()).digest()).decode()}'"
+
+    scripts, handlers = set(), set()
+    with app.app_context():
+        for name in INLINE_PARTIALS:
+            page = app.jinja_env.get_template(name).render()
+            scripts.update(map(sha, re.findall(r"<script>(.*?)</script>", page, re.S)))
+            handlers.update(map(sha, re.findall(r'\son[a-z]+="([^"]*)"', page)))
+    return " ".join([*sorted(scripts), *(["'unsafe-hashes'", *sorted(handlers)] if handlers else [])])
 
 
 def create_app(cfg=None):
@@ -46,14 +70,28 @@ def create_app(cfg=None):
     app.config["MAX_CONTENT_LENGTH"] = cfg["max_upload_mb"] * 1024 * 1024
 
     db.init_app(app)
-    for module in (auth, agent_api, control_api, dataproxy, device_api, health, localpages, modules, photos, split, ui):
+    for module in (auth, agent_api, control_api, dataproxy, device_api, health, localpages, messages, modules, photos,
+                   split, ui):
         app.register_blueprint(module.bp)
+    with app.app_context():
+        messages.prune(db.get_db())
     auth.init_sso(app)                            # Pocket ID, when VITALSIGNS_OIDC_* are set (APP-STANDARD 14)
     try:                                          # the Design system card in Settings; du_flask.py is
         from .du_flask import init_design         # copied in by the design updater, so it may not be here yet
         init_design(app, data_dir / "design", version=__version__)
     except ImportError:
         pass
+
+    du_web.security_headers(app, "VITALSIGNS", {"script-src": _script_sources(app)})
+
+    @app.after_request
+    def display_pages(resp):
+        """Runs before security_headers(), which leaves alone what's already set. The referrer is the browser's own
+        default: some sites a page embeds (YouTube) refuse to play without one."""
+        if request.blueprint in DISPLAY_BLUEPRINTS:
+            resp.headers.setdefault("Content-Security-Policy", "frame-ancestors *")
+            resp.headers.setdefault("Referrer-Policy", "strict-origin-when-cross-origin")
+        return resp
 
     @app.after_request
     def cache_headers(resp):

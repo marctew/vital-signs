@@ -45,7 +45,7 @@ class StubPocketID:
 
 @pytest.fixture(autouse=True)
 def no_login_delay(monkeypatch):
-    monkeypatch.setattr(auth.time, "sleep", lambda seconds: None)
+    monkeypatch.setattr(auth.lockout, "delay", 0)
 
 
 @pytest.fixture
@@ -112,7 +112,7 @@ def linked(server):
 def test_sso_off_the_pages_are_as_before_and_auth_sso_refuses(locked):
     b = Browser(locked)
     page = b.get("/login").text
-    assert "Pocket ID" not in page and 'class="primary">Sign in' in page
+    assert "Pocket ID" not in page and 'class="btn btn-primary">Sign in' in page
     assert b.password().status_code == 302
     assert "Pocket ID" not in b.get("/settings").text
     r = b.post("/auth/sso")
@@ -124,7 +124,7 @@ def test_sso_off_the_pages_are_as_before_and_auth_sso_refuses(locked):
 def test_sso_on_the_button_shows_and_the_password_button_is_ghost(locked, pocket):
     page = Browser(locked).get("/login").text
     assert "Sign in with Pocket ID" in page
-    assert 'class="btn-ghost">Sign in' in page
+    assert 'class="btn btn-ghost">Sign in' in page
     assert page.index("Sign in with Pocket ID") < page.index('name="password"')
 
 
@@ -173,7 +173,7 @@ def test_a_refused_answer_signs_no_one_in_and_never_counts_for_the_lockout(locke
         auth.link(auth.OWNER, "sub-marc")
     b = Browser(locked)
     b.password("wrong")
-    before = dict(auth._fails)
+    before = dict(auth.lockout._failed)
     pocket.sub = "sub-marc"
     b.post("/auth/sso")
     if answer == "cancel":
@@ -183,7 +183,7 @@ def test_a_refused_answer_signs_no_one_in_and_never_counts_for_the_lockout(locke
         r = b.get("/auth/callback?code=c&state=s")
     assert r.headers["Location"] == "/login"
     assert not b.signed_in()
-    assert auth._fails == before
+    assert auth.lockout._failed == before
 
 
 def test_unlink_stops_that_sub_signing_in(locked, pocket):

@@ -19,7 +19,7 @@ def test_health_is_stored_and_shown(server):
     agent = server.client.get("/api/v1/agents").json["agents"][0]
     assert agent["hostname"] == "pi" and agent["online"] and agent["displays"] == ["Left", "Right"]
     assert agent["health"]["temperature_c"] == 52.3
-    page = server.client.get("/").text
+    page = server.client.get("/settings/devices").text
     for text in ("Devices", "52 °C", "31% of 8 GB used", "Wi-Fi, -55 dBm", "1 d 2 h", "Restart browsers", "Reboot"):
         assert text in page, text
     server.poll()       # a poll without readings (an older agent) keeps the last ones

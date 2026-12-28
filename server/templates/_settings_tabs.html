@@ -1,0 +1,2 @@
+{% from "macros/ui.html" import tabs %}
+{{ tabs([(url_for('ui.settings'), 'Connections', request.endpoint == 'ui.settings'), (url_for('ui.devices'), 'Devices', request.endpoint == 'ui.devices')]) }}

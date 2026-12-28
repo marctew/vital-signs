@@ -79,7 +79,8 @@ CREATE TABLE IF NOT EXISTS overrides (
     display_id INTEGER NOT NULL REFERENCES displays(id) ON DELETE CASCADE,
     url TEXT NOT NULL,
     expires_at REAL NOT NULL,
-    content_id INTEGER REFERENCES content_items(id) ON DELETE CASCADE
+    content_id INTEGER REFERENCES content_items(id) ON DELETE CASCADE,
+    message TEXT NOT NULL DEFAULT ''      -- a notice or a photo, as JSON (server/messages.py)
 );
 CREATE TABLE IF NOT EXISTS power_schedules (
     id INTEGER PRIMARY KEY,
@@ -287,6 +288,8 @@ def migrate(conn):
         conn.execute("ALTER TABLE awtrix_devices ADD COLUMN night_brightness INTEGER NOT NULL DEFAULT 5")
     if "content_id" not in {row["name"] for row in conn.execute("PRAGMA table_info(overrides)")}:
         conn.execute("ALTER TABLE overrides ADD COLUMN content_id INTEGER REFERENCES content_items(id) ON DELETE CASCADE")
+    if "message" not in {row["name"] for row in conn.execute("PRAGMA table_info(overrides)")}:
+        conn.execute("ALTER TABLE overrides ADD COLUMN message TEXT NOT NULL DEFAULT ''")
 
     # displays.power_schedule held one schedule per display. Schedules are now
     # named, shared and assigned, so turn each old one into a named schedule.

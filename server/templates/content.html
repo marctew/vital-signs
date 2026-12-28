@@ -1,110 +1,75 @@
 {% extends "base.html" %}
 {% macro eink_options(row) %}
 {% if has_eink %}
-<fieldset class="cameras">
+<fieldset class="group">
   <legend>On e-ink displays</legend>
   <input type="hidden" name="eink_form" value="1">
-  <label>Colours
-    <select name="eink_dither">
+  <label class="field"><span class="label">Colours</span><select name="eink_dither" class="input">
       <option value="" {% if not row or not row.eink_dither %}selected{% endif %}>Automatic (flat colour for modules, dithered for web pages and photos)</option>
       <option value="none" {% if row and row.eink_dither == 'none' %}selected{% endif %}>Flat: every pixel to its nearest ink (crisp text)</option>
       <option value="dither" {% if row and row.eink_dither == 'dither' %}selected{% endif %}>Dithered (photos, and pages not made for e-ink)</option>
     </select>
   </label>
-  <label>Check for new data every (minutes, 0 = the display's longest sleep) <input name="eink_refresh_minutes" type="number" min="0" max="1440" step="1" value="{{ ((row.eink_refresh if row else 0) / 60) | round | int }}" class="narrow"></label>
+  <label class="field"><span class="label">Check for new data every (minutes, 0 = the display's longest sleep)</span><input name="eink_refresh_minutes" type="number" min="0" max="1440" step="1" value="{{ ((row.eink_refresh if row else 0) / 60) | round | int }}" class="input narrow"></label>
   <label class="check"><input type="checkbox" name="eink_ready" {% if row and row.eink_ready %}checked{% endif %}> Keep a picture of this ready, so showing it on demand does not wait for it to be drawn</label>
 </fieldset>
 {% endif %}
 {% endmacro %}
+{% block title %}Content · Vital Signs{% endblock %}
 {% block main %}
-<h1>Content</h1>
-<div class="scroll-x">
-<table>
-  <thead><tr><th></th><th>Name</th><th>Shows</th><th>Zoom</th><th>Refresh</th><th>CSS</th><th></th></tr></thead>
-  <tbody>
-  {% for i in items %}
-    <tr>
-      <td class="thumb">{% if i.id in previews %}<img src="/previews/{{ i.id }}.jpg?t={{ previews[i.id] }}" alt="" loading="lazy">{% endif %}</td>
-      <td><a href="{{ url_for('ui.content_edit', item_id=i.id) }}">{{ i.name }}</a></td>
-      {% if i.kind == 'split' %}
-      <td colspan="4">Split screen: {{ split_names[i.id] | join(' / ') or 'no panes' }}</td>
-      {% elif i.kind == 'rotation' %}
-      <td colspan="4">Rotates through that playlist's items in one box. Place it in a split screen.</td>
-      {% elif i.kind == 'module' %}
-      <td colspan="4">Module: {{ modules[i.module].name if i.module in modules else i.module }}</td>
-      {% else %}
-      <td><code>{{ i.url }}</code></td>
-      <td>{{ i.zoom }}</td>
-      <td>{{ i.refresh_interval ~ ' s' if i.refresh_interval else 'never' }}</td>
-      <td>{{ 'yes' if i.css else '' }}</td>
-      {% endif %}
-      <td>
-        {% if i.kind != 'rotation' %}
-        <form method="post" action="{{ url_for('ui.content_delete', item_id=i.id) }}"
-              data-confirm="Delete {{ i.name }}? It is removed from every playlist and split screen."><input type="hidden" name="csrf_token" value="{{ csrf_token() }}"><button class="danger">Delete</button></form>
-        {% endif %}
-      </td>
-    </tr>
-  {% else %}
-    <tr><td colspan="7" class="muted">No content yet.</td></tr>
-  {% endfor %}
-  </tbody>
-</table>
-</div>
-<p class="muted">A picture appears beside an item once it has been shown on a display.</p>
-
-{% if module %}
+{% if module or item or adding %}
 {% set editing = item and item.kind == 'module' %}
-<h2>{{ ('Edit ' ~ item.name) if editing else ('Add: ' ~ module.name) }}</h2>
+<p class="back"><a class="link" href="{{ url_for('ui.content') }}">{{ icon('chevron-left', 'icon-sm') }}Content</a></p>
+{{ page_header('Edit ' ~ item.name if item else 'Add: ' ~ module.name if module else 'Add a split screen' if adding == 'split' else 'Add a web page') }}
+<div class="card card-pad stack edit">
+{% if module %}
 <p class="muted">{{ module.description }}</p>
 <form method="post" class="stack" action="{{ url_for('ui.module_save', module_name=module.id, item_id=item.id) if editing else url_for('ui.module_save', module_name=module.id) }}"><input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
-  <label>Name <input name="name" value="{{ item.name if editing else module.name }}" required></label>
+  <label class="field"><span class="label">Name</span><input name="name" value="{{ item.name if editing else module.name }}" required class="input"></label>
   {% for o in module.options %}
   {% set value = module_config.get(o.key, o.default) %}
   {% if o.type == 'checkbox' %}
   <label class="check"><input type="checkbox" name="opt_{{ o.key }}" {% if value %}checked{% endif %}> {{ o.label }}</label>
   {% elif o.type == 'select' %}
-  <label>{{ o.label }}
-    <select name="opt_{{ o.key }}">
+  <label class="field"><span class="label">{{ o.label }}</span><select name="opt_{{ o.key }}" class="input">
       {% for c in o.choices %}<option value="{{ c.value }}" {% if c.value == value %}selected{% endif %}>{{ c.label }}</option>{% endfor %}
     </select>
   </label>
   {% elif o.type == 'cameras' %}
   {% set chosen = {} %}
   {% for line in value %}{% set parts = line.split('|') %}{% set _ = chosen.update({parts[0].strip(): (parts[1].strip() if parts | length > 1 else '')}) %}{% endfor %}
-  <fieldset class="cameras">
+  <fieldset class="group">
     <legend>{{ o.label }}</legend>
     {% if frigate_cameras %}
     {% for cam in frigate_cameras %}
     <div class="row camera-row">
       <label class="check"><input type="checkbox" name="opt_{{ o.key }}_pick" value="{{ cam.name }}" {% if cam.name in chosen %}checked{% endif %}> {{ cam.name }}</label>
-      <label>Label <input name="opt_{{ o.key }}_label_{{ cam.name }}" value="{{ chosen.get(cam.name) or '' }}" placeholder="{{ cam.label }}"></label>
+      <label class="field"><span class="label">Label</span><input name="opt_{{ o.key }}_label_{{ cam.name }}" value="{{ chosen.get(cam.name) or '' }}" placeholder="{{ cam.label }}" class="input"></label>
       {% if not cam.stream %}<span class="muted">pictures only (no live stream in Frigate)</span>{% endif %}
     </div>
     {% endfor %}
     {% elif frigate_cameras is none %}
-    <p class="muted">Could not fetch the camera list from Frigate. Set its address on the <a href="{{ url_for('ui.settings') }}">Settings</a> page (or below) and save, then come back to pick, or type the cameras here.</p>
+    <p class="muted">Could not fetch the camera list from Frigate. Set its address on the <a class="link" href="{{ url_for('ui.settings') }}">Settings</a> page (or below) and save, then come back to pick, or type the cameras here.</p>
     {% else %}
     <p class="muted">Frigate reports no cameras.</p>
     {% endif %}
-    <label>Or type them, one per line (this takes precedence and sets the order) <textarea name="opt_{{ o.key }}" rows="3" placeholder="LivingRoom | Living room">{{ value | join('\n') if not frigate_cameras else '' }}</textarea></label>
+    <label class="field"><span class="label">Or type them, one per line (this takes precedence and sets the order)</span><textarea name="opt_{{ o.key }}" rows="3" placeholder="LivingRoom | Living room" class="input">{{ value | join('\n') if not frigate_cameras else '' }}</textarea></label>
   </fieldset>
   {% elif o.type == 'printers' %}
   {% set current = (value[0].split('|')[0].strip() if value else '') %}
   {% if printer_choices is not none %}
-  <label>{{ o.label }}
-    <select name="opt_{{ o.key }}">
+  <label class="field"><span class="label">{{ o.label }}</span><select name="opt_{{ o.key }}" class="input">
       <option value="">Every printer</option>
       {% for p in printer_choices %}<option value="{{ p.id }}" {% if p.id == current %}selected{% endif %}>{{ p.name }}{% if p.model and p.model != p.name %} ({{ p.model }}){% endif %}</option>{% endfor %}
       {% if current and current not in printer_choices | map(attribute='id') | list %}<option value="{{ current }}" selected>{{ current }} (not in Home Assistant now)</option>{% endif %}
     </select>
   </label>
   {% else %}
-  <p class="muted">Could not get the printer list from Home Assistant. Set its address and token on the <a href="{{ url_for('ui.settings') }}">Settings</a> page and come back to pick, or type a printer's entity prefix (blank shows every printer).</p>
-  <label>{{ o.label }} <input name="opt_{{ o.key }}" value="{{ current }}" placeholder="p1s_01p09c4a1401920"></label>
+  <p class="muted">Could not get the printer list from Home Assistant. Set its address and token on the <a class="link" href="{{ url_for('ui.settings') }}">Settings</a> page and come back to pick, or type a printer's entity prefix (blank shows every printer).</p>
+  <label class="field"><span class="label">{{ o.label }}</span><input name="opt_{{ o.key }}" value="{{ current }}" placeholder="p1s_01p09c4a1401920" class="input"></label>
   {% endif %}
   {% elif o.type == 'categories' %}
-  <fieldset class="cameras">
+  <fieldset class="group">
     <legend>{{ o.label }}</legend>
     {% if category_choices is not none %}
     {% for c in (category_choices + value | reject('in', category_choices) | list) %}
@@ -114,75 +79,42 @@
     {% else %}
     <p class="muted">{{ 'Could not get the category list from SABnzbd. Check the address and key, or type' if editing else 'Save with the address and key first, then edit to tick categories from a list. Or type' }}
     the categories here, one per line (<code>*</code> is the default category). Leave it empty to show no names at all.</p>
-    <textarea name="opt_{{ o.key }}" rows="3" placeholder="tv&#10;movies">{{ value | join('\n') }}</textarea>
+    <textarea name="opt_{{ o.key }}" rows="3" placeholder="tv&#10;movies" class="input">{{ value | join('\n') }}</textarea>
     {% endif %}
   </fieldset>
   {% elif o.type == 'ha_pages' %}
-  <fieldset class="ha-pages-field">
+  <fieldset class="group ha-pages-field">
     <legend>{{ o.label }}</legend>
     {% if entity_choices is none %}
-    <p class="muted help">Could not get the entity list from Home Assistant, so there are no suggestions. Set its address and token on the <a href="{{ url_for('ui.settings') }}">Settings</a> page, or type entity ids such as <code>sensor.kitchen_temperature</code>.</p>
+    <p class="hint">Could not get the entity list from Home Assistant, so there are no suggestions. Set its address and token on the <a class="link" href="{{ url_for('ui.settings') }}">Settings</a> page, or type entity ids such as <code>sensor.kitchen_temperature</code>.</p>
     {% endif %}
     <div class="ha-pages" data-field="opt_{{ o.key }}"></div>
-    <textarea name="opt_{{ o.key }}" rows="8" aria-label="{{ o.label }} (JSON)">{{ value | tojson }}</textarea>
+    <textarea name="opt_{{ o.key }}" rows="8" aria-label="{{ o.label }} (JSON)" class="input">{{ value | tojson }}</textarea>
     <datalist id="ha-entities">{% for e in entity_choices or [] %}<option value="{{ e.id }}" data-name="{{ e.name }}" data-unit="{{ e.unit }}">{{ e.name }}{% if e.unit %} ({{ e.unit }}){% endif %}</option>{% endfor %}</datalist>
   </fieldset>
-  <script src="{{ url_for('static', filename='ha-pages.js') }}" defer></script>
   {% elif o.type == 'list' %}
-  <label>{{ o.label }} <textarea name="opt_{{ o.key }}" rows="3" {% if o.required %}required{% endif %}>{{ value | join('\n') }}</textarea></label>
+  <label class="field"><span class="label">{{ o.label }}</span><textarea name="opt_{{ o.key }}" rows="3" {% if o.required %}required{% endif %} class="input">{{ value | join('\n') }}</textarea></label>
   {% elif o.type == 'secret' %}
-  <label>{{ o.label }} <input type="password" name="opt_{{ o.key }}" autocomplete="off"
-         placeholder="{{ 'Stored. Leave blank to keep it.' if value else '' }}" {% if o.required and not value %}required{% endif %}></label>
+  <label class="field"><span class="label">{{ o.label }}</span><input type="password" name="opt_{{ o.key }}" autocomplete="off"
+         placeholder="{{ 'Stored. Leave blank to keep it.' if value else '' }}" {% if o.required and not value %}required{% endif %} class="input"></label>
   {% elif o.type == 'number' %}
-  <label>{{ o.label }} <input type="number" name="opt_{{ o.key }}" value="{{ value }}" step="any"
-         {% if o.min is defined %}min="{{ o.min }}"{% endif %} {% if o.max is defined %}max="{{ o.max }}"{% endif %}></label>
+  <label class="field"><span class="label">{{ o.label }}</span><input type="number" name="opt_{{ o.key }}" value="{{ value }}" step="any"
+         {% if o.min is defined %}min="{{ o.min }}"{% endif %} {% if o.max is defined %}max="{{ o.max }}"{% endif %} class="input"></label>
   {% elif o.type == 'color' %}
-  <label>{{ o.label }} <input type="color" name="opt_{{ o.key }}" value="{{ value }}"></label>
+  <label class="field"><span class="label">{{ o.label }}</span><input type="color" name="opt_{{ o.key }}" value="{{ value }}" class="colour"></label>
   {% else %}
-  <label>{{ o.label }} <input name="opt_{{ o.key }}" value="{{ value }}" {% if o.required %}required{% endif %}></label>
+  <label class="field"><span class="label">{{ o.label }}</span><input name="opt_{{ o.key }}" value="{{ value }}" {% if o.required %}required{% endif %} class="input"></label>
   {% endif %}
-  {% if o.help %}<p class="muted help">{{ o.help }}</p>{% endif %}
+  {% if o.help %}<p class="hint">{{ o.help }}</p>{% endif %}
   {% endfor %}
   {{ eink_options(item if editing else none) }}
   <div class="row">
-    <button class="primary">{{ 'Save' if editing else 'Add' }}</button>
-    <a href="{{ url_for('ui.content') }}">Cancel</a>
-    {% if editing %}<a href="{{ item.url }}" target="_blank" rel="noopener">Preview</a>{% endif %}
+    <button class="btn btn-primary">{{ 'Save' if editing else 'Add' }}</button>
+    <a class="btn btn-ghost" href="{{ url_for('ui.content') }}">Cancel</a>
+    {% if editing %}<a class="btn btn-ghost" href="{{ item.url }}" target="_blank" rel="noopener">Preview</a>{% endif %}
   </div>
 </form>
-{% endif %}
-
-{% if not item and not module and modules %}
-<h2>Add a module</h2>
-<p class="muted">Ready-made pages that resize to fit a whole screen or any block of a split screen. Each one you add has its own settings.</p>
-<div class="row">
-  {% for m in modules.values() %}
-  <a class="button" href="{{ url_for('ui.content', module=m.id) }}" title="{{ m.description }}{% if has_eink and not m.eink %} (not designed for e-ink){% endif %}">{{ m.name }}</a>
-  {% endfor %}
-</div>
-{% endif %}
-
-{% if not split and not module %}
-<h2>{{ 'Edit ' ~ item.name if item else 'Add content' }}</h2>
-<datalist id="local-pages">
-  {% for p in pages %}<option value="/pages/{{ p.name }}/">{% endfor %}
-</datalist>
-<form method="post" action="{{ url_for('ui.content_update', item_id=item.id) if item else url_for('ui.content_create') }}" class="stack"><input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
-  <label>Name <input name="name" value="{{ item.name if item else '' }}" required></label>
-  <label>URL <input name="url" list="local-pages" value="{{ item.url if item else '' }}" placeholder="https://… or /pages/name/?param=value" required></label>
-  <label>Zoom <input name="zoom" type="number" step="0.05" min="0.1" max="10" value="{{ item.zoom if item else 1.0 }}"></label>
-  <label>Refresh every (seconds, 0 = never) <input name="refresh_interval" type="number" min="0" value="{{ item.refresh_interval if item else 0 }}"></label>
-  <label>Injected CSS <textarea name="css" rows="5" placeholder="body { background: #000 !important; }">{{ item.css if item else '' }}</textarea></label>
-  {{ eink_options(item) }}
-  <div class="row">
-    <button class="primary">{{ 'Save' if item else 'Add' }}</button>
-    {% if item %}<a href="{{ url_for('ui.content') }}">Cancel</a>{% endif %}
-  </div>
-</form>
-{% endif %}
-
-{% if split or (not item and not module) %}
-<h2>{{ 'Edit split screen ' ~ item.name if split else 'Add a split screen' }}</h2>
+{% elif split or adding == 'split' %}
 <p class="muted">Shows several content items at once on a grid: 2 wide by 4 tall for portrait screens, 4 wide by 2 tall for landscape, or 3 wide by 2 tall for an e-ink panel.
 A page can cover one cell or a block of them, and keeps its own zoom and refresh interval.
 To make a cell rotate through several pages, put them in a playlist and place "<em>playlist name</em> (rotating)" on the grid.
@@ -192,258 +124,96 @@ Sites that need a login may not stay signed in inside a split; test those before
 <p class="muted">Add some content or modules first.</p>
 {% else %}
 <form method="post" action="{{ url_for('ui.split_save', item_id=item.id) if split else url_for('ui.split_save') }}" class="stack" id="split-form"><input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
-  <label>Name <input name="name" value="{{ item.name if split else '' }}" required></label>
-  <label>Grid
-    <select name="grid" id="split-grid">
+  <label class="field"><span class="label">Name</span><input name="name" value="{{ item.name if split else '' }}" required class="input"></label>
+  <label class="field"><span class="label">Grid</span><select name="grid" id="split-grid" class="input">
       <option value="2x4" {% if split and split.grid == '2x4' %}selected{% endif %}>Portrait: 2 wide by 4 tall</option>
       <option value="4x2" {% if split and split.grid == '4x2' %}selected{% endif %}>Landscape: 4 wide by 2 tall</option>
       <option value="3x2" {% if split and split.grid == '3x2' %}selected{% endif %}>E-ink panel: 3 wide by 2 tall</option>
     </select>
   </label>
-  <label>Page to place
-    <select id="split-content">
+  <label class="field"><span class="label">Page to place</span><select id="split-content" class="input">
       {% for c in plain_items %}<option value="{{ c.id }}">{{ c.name }}</option>{% endfor %}
     </select>
   </label>
   <p id="split-hint" role="status">Choose a page, then click the cell where it starts and the cell where it ends. Click the same cell twice to fill just that cell.
   Drag a placed page into empty space next to it to make it larger, or onto another page to swap their places.
   Drag the corner grip of a page to set exactly where it ends, larger or smaller.</p>
-  <div id="split-editor" class="grid-editor"></div>
+  <div class="scroll-x"><div id="split-editor" class="grid-editor"></div></div>
   <div id="split-options" class="stack"></div>
   <div id="split-inputs"></div>
   {{ eink_options(item if split else none) }}
   <div class="row">
-    <button class="primary">{{ 'Save' if split else 'Add' }}</button>
-    {% if split %}<a href="{{ url_for('ui.content') }}">Cancel</a> <a href="{{ item.url }}" target="_blank" rel="noopener">Preview</a>{% endif %}
+    <button class="btn btn-primary">{{ 'Save' if split else 'Add' }}</button>
+    {% if split %}<a class="btn btn-ghost" href="{{ url_for('ui.content') }}">Cancel</a> <a class="btn btn-ghost" href="{{ item.url }}" target="_blank" rel="noopener">Preview</a>{% endif %}
   </div>
 </form>
-<script>
-(function () {
-  var form = document.getElementById('split-form');
-  var editor = document.getElementById('split-editor');
-  var inputs = document.getElementById('split-inputs');
-  var hint = document.getElementById('split-hint');
-  var gridSelect = document.getElementById('split-grid');
-  var contentSelect = document.getElementById('split-content');
-  var names = {{ plain_names | tojson }};
-  var panes = {{ (split.panes if split else []) | tojson }};
-  var anchor = null;
-  var fields = ['content_id', 'col', 'row', 'col_span', 'row_span', 'autohide', 'fallback_id'];
-  var hideable = {{ hideable | tojson }};        // content ids whose module can say "nothing to show"
-  var optionsBox = document.getElementById('split-options');
-
-  function dims() {
-    var parts = gridSelect.value.split('x');
-    return { cols: Number(parts[0]), rows: Number(parts[1]) };
-  }
-  function overlaps(a, b) {
-    return a.col < b.col + b.col_span && b.col < a.col + a.col_span &&
-           a.row < b.row + b.row_span && b.row < a.row + a.row_span;
-  }
-  function pick(col, row) {
-    if (!anchor) {
-      anchor = { col: col, row: row };
-      hint.textContent = 'Now click the cell where it ends (the same cell again for a single cell).';
-      render();
-      return;
-    }
-    var pane = {
-      content_id: Number(contentSelect.value),
-      col: Math.min(anchor.col, col), row: Math.min(anchor.row, row),
-      col_span: Math.abs(anchor.col - col) + 1, row_span: Math.abs(anchor.row - row) + 1, autohide: 0, fallback_id: null
-    };
-    anchor = null;
-    if (panes.some(function (other) { return overlaps(pane, other); })) {
-      hint.textContent = 'That area overlaps a page already on the grid. Remove that one first.';
-    } else {
-      panes.push(pane);
-      hint.textContent = 'Placed. Choose another page, or save.';
-    }
-    render();
-  }
-  // Dragging a placed page: onto another page swaps them; into empty space stretches it to
-  // reach that space when the cells in between are free, and otherwise moves it there.
-  // Dragging a page's corner grip sets where it ends, larger or smaller.
-  var dragging = null;      // { index, resize }
-  function cellAt(e) {
-    var d = dims(), box = editor.getBoundingClientRect();
-    return {
-      col: Math.max(0, Math.min(d.cols - 1, Math.floor((e.clientX - box.left) / (box.width / d.cols)))),
-      row: Math.max(0, Math.min(d.rows - 1, Math.floor((e.clientY - box.top) / (box.height / d.rows))))
-    };
-  }
-  function clear(rect, except) {
-    return !panes.some(function (other, i) { return i !== except && overlaps(rect, other); });
-  }
-  function withRect(pane, col, row, colSpan, rowSpan) {
-    return { content_id: pane.content_id, col: col, row: row, col_span: colSpan, row_span: rowSpan,
-             autohide: pane.autohide, fallback_id: pane.fallback_id };
-  }
-  editor.addEventListener('dragover', function (e) { if (dragging) e.preventDefault(); });
-  editor.addEventListener('drop', function (e) {
-    e.preventDefault();
-    if (!dragging) return;
-    var from = dragging.index, resizing = dragging.resize, pane = panes[from], at = cellAt(e), d = dims();
-    dragging = null;
-    var point = withRect(pane, at.col, at.row, 1, 1);
-
-    if (resizing) {
-      // The grip is the bottom-right corner: the page runs from its top-left cell to the drop cell.
-      var endCol = Math.max(at.col, pane.col), endRow = Math.max(at.row, pane.row);
-      var sized = withRect(pane, pane.col, pane.row, endCol - pane.col + 1, endRow - pane.row + 1);
-      if (clear(sized, from)) { panes[from] = sized; hint.textContent = 'Resized. Save to keep the change.'; }
-      else hint.textContent = 'Another page is in the way of that size.';
-      return render();
-    }
-
-    var target = -1;
-    panes.forEach(function (other, i) { if (i !== from && overlaps(point, other)) target = i; });
-    if (target >= 0) {
-      var other = panes[target];
-      panes[from] = withRect(pane, other.col, other.row, other.col_span, other.row_span);
-      panes[target] = withRect(other, pane.col, pane.row, pane.col_span, pane.row_span);
-      hint.textContent = 'Swapped. Save to keep the change.';
-      return render();
-    }
-    if (overlaps(point, pane)) return render();     // dropped on itself
-
-    var col = Math.min(pane.col, at.col), row = Math.min(pane.row, at.row);
-    var grown = withRect(pane, col, row,
-                         Math.max(pane.col + pane.col_span, at.col + 1) - col,
-                         Math.max(pane.row + pane.row_span, at.row + 1) - row);
-    var moved = withRect(pane, Math.min(at.col, d.cols - pane.col_span), Math.min(at.row, d.rows - pane.row_span),
-                         pane.col_span, pane.row_span);
-    if (clear(grown, from)) {
-      panes[from] = grown;
-      hint.textContent = 'Made larger. Drag its corner grip to make it smaller again. Save to keep the change.';
-    } else if (clear(moved, from)) {
-      panes[from] = moved;
-      hint.textContent = 'Moved. Save to keep the change.';
-    } else {
-      hint.textContent = 'Not enough empty room there. Drop it on another page to swap places instead.';
-    }
-    render();
-  });
-
-  function render() {
-    var d = dims();
-    editor.className = 'grid-editor g' + gridSelect.value;
-    editor.style.gridTemplateColumns = 'repeat(' + d.cols + ', 1fr)';
-    editor.style.gridTemplateRows = 'repeat(' + d.rows + ', 1fr)';
-    editor.textContent = '';
-    for (var row = 0; row < d.rows; row++) {
-      for (var col = 0; col < d.cols; col++) {
-        var cell = document.createElement('button');
-        cell.type = 'button';
-        cell.className = 'cell' + (anchor && anchor.col === col && anchor.row === row ? ' anchor' : '');
-        cell.style.gridColumn = String(col + 1);
-        cell.style.gridRow = String(row + 1);
-        cell.setAttribute('aria-label', 'Column ' + (col + 1) + ', row ' + (row + 1));
-        cell.addEventListener('click', pick.bind(null, col, row));
-        editor.appendChild(cell);
-      }
-    }
-    inputs.textContent = '';
-    optionsBox.textContent = '';
-    // For pages that can say "nothing to show": keep showing them, hide them, or show another page instead.
-    panes.forEach(function (pane) {
-      if (hideable.indexOf(pane.content_id) < 0) return;
-      var label = document.createElement('label'), select = document.createElement('select');
-      function option(parent, value, text) {
-        var o = document.createElement('option');
-        o.value = value;
-        o.textContent = text;
-        parent.appendChild(o);
-      }
-      option(select, 'keep', 'Keep showing it');
-      option(select, 'hide', 'Hide it and give its space to the others');
-      var instead = document.createElement('optgroup');
-      instead.label = 'Show another page in its place';
-      Object.keys(names).forEach(function (id) {
-        if (Number(id) !== pane.content_id) option(instead, id, 'Show ' + names[id] + ' instead');
-      });
-      select.appendChild(instead);
-      select.value = pane.fallback_id && names[pane.fallback_id] ? String(pane.fallback_id) : (pane.autohide ? 'hide' : 'keep');
-      select.addEventListener('change', function () {
-        pane.autohide = select.value === 'keep' ? 0 : 1;
-        pane.fallback_id = /^\d+$/.test(select.value) ? Number(select.value) : null;
-        render();
-      });
-      label.appendChild(document.createTextNode('When ' + (names[pane.content_id] || 'this page') + ' has nothing to show '));
-      label.appendChild(select);
-      optionsBox.appendChild(label);
-    });
-    panes.forEach(function (pane, index) {
-      var name = names[pane.content_id] || 'Page';
-      var box = document.createElement('div');
-      box.className = 'placed';
-      box.draggable = true;
-      box.title = 'Drag into empty space to enlarge, or onto another page to swap';
-      box.addEventListener('dragstart', function (e) {
-        dragging = { index: index, resize: false };
-        box.classList.add('dragging');
-        try { e.dataTransfer.effectAllowed = 'move'; e.dataTransfer.setData('text/plain', name); } catch (err) {}
-      });
-      box.addEventListener('dragend', function () { box.classList.remove('dragging'); });
-      var grip = document.createElement('div');
-      grip.className = 'grip';
-      grip.draggable = true;
-      grip.title = 'Drag to resize ' + name;
-      grip.addEventListener('dragstart', function (e) {
-        e.stopPropagation();        // resize, not move
-        dragging = { index: index, resize: true };
-        try { e.dataTransfer.effectAllowed = 'move'; e.dataTransfer.setData('text/plain', name); } catch (err) {}
-      });
-      box.appendChild(grip);
-      box.style.gridColumn = (pane.col + 1) + ' / span ' + pane.col_span;
-      box.style.gridRow = (pane.row + 1) + ' / span ' + pane.row_span;
-      var label = document.createElement('span');
-      label.textContent = name;
-      var remove = document.createElement('button');
-      remove.type = 'button';
-      remove.textContent = '\u00d7';
-      remove.setAttribute('aria-label', 'Remove ' + name);
-      remove.addEventListener('click', function () { panes.splice(index, 1); render(); });
-      box.appendChild(label);
-      box.appendChild(remove);
-      editor.appendChild(box);
-      fields.forEach(function (field) {
-        var input = document.createElement('input');
-        input.type = 'hidden';
-        input.name = field;
-        input.value = field === 'autohide' ? (pane.autohide ? 1 : 0) : (field === 'fallback_id' ? (pane.fallback_id || '') : pane[field]);
-        inputs.appendChild(input);
-      });
-    });
-  }
-  var lastGrid = gridSelect.value;
-  gridSelect.addEventListener('change', function () {
-    var was = lastGrid.split('x').map(Number), d = dims();
-    lastGrid = gridSelect.value;
-    if (was[0] === d.rows && was[1] === d.cols) {
-      // Turning the grid on its side turns every placed page with it.
-      panes = panes.map(function (p) {
-        return { content_id: p.content_id, col: p.row, row: p.col, col_span: p.row_span, row_span: p.col_span,
-                 autohide: p.autohide, fallback_id: p.fallback_id };
-      });
-    } else {
-      // A different shape of grid: pages keep their place where they still fit, and the rest come off.
-      var kept = panes.filter(function (p) { return p.col + p.col_span <= d.cols && p.row + p.row_span <= d.rows; });
-      if (kept.length < panes.length) hint.textContent = 'Some pages did not fit the new grid and were taken off. Place them again.';
-      panes = kept;
-    }
-    anchor = null;
-    render();
-  });
-  form.addEventListener('submit', function (e) {
-    if (!panes.length) {
-      e.preventDefault();
-      hint.textContent = 'Place at least one page on the grid before saving.';
-    }
-  });
-  render();
-})();
-</script>
 {% endif %}
+{% else %}
+<datalist id="local-pages">
+  {% for p in pages %}<option value="/pages/{{ p.name }}/">{% endfor %}
+</datalist>
+<form method="post" action="{{ url_for('ui.content_update', item_id=item.id) if item else url_for('ui.content_create') }}" class="stack form"><input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
+  <label class="field"><span class="label">Name</span><input name="name" value="{{ item.name if item else '' }}" required class="input"></label>
+  <label class="field"><span class="label">URL</span><input name="url" list="local-pages" value="{{ item.url if item else '' }}" placeholder="https://… or /pages/name/?param=value" required class="input"></label>
+  <label class="field"><span class="label">Zoom</span><input name="zoom" type="number" step="0.05" min="0.1" max="10" value="{{ item.zoom if item else 1.0 }}" class="input"></label>
+  <label class="field"><span class="label">Refresh every (seconds, 0 = never)</span><input name="refresh_interval" type="number" min="0" value="{{ item.refresh_interval if item else 0 }}" class="input"></label>
+  <label class="field"><span class="label">Injected CSS</span><textarea name="css" rows="5" placeholder="body { background: #000 !important; }" class="input">{{ item.css if item else '' }}</textarea></label>
+  {{ eink_options(item) }}
+  <div class="row">
+    <button class="btn btn-primary">{{ 'Save' if item else 'Add' }}</button>
+    {% if item %}<a class="btn btn-ghost" href="{{ url_for('ui.content') }}">Cancel</a>{% endif %}
+  </div>
+</form>
 {% endif %}
+</div>
+{% else %}
+{{ page_header('Content', 'Everything a screen can show.') }}
+<div class="du-cols-main">
+  <section class="card">
+    <ul class="du-rows">
+      {% for i in items %}
+      <li class="du-row">
+        <span class="content-pic">{% if i.id in previews %}<img src="/previews/{{ i.id }}.jpg?t={{ previews[i.id] }}" alt="" loading="lazy">{% else %}{{ icon('grid' if i.kind == 'split' else 'refresh' if i.kind == 'rotation' else 'cube' if i.kind == 'module' else 'link', 'icon') }}{% endif %}</span>
+        <div class="du-row-main">
+          <a class="block du-row-title" href="{{ url_for('ui.content_edit', item_id=i.id) }}">{{ i.name }}</a>
+          <div class="du-row-sub">
+            {% if i.kind == 'split' %}Split screen: {{ split_names[i.id] | join(' / ') or 'no panes' }}
+            {% elif i.kind == 'rotation' %}Rotates through that playlist, for a cell of a split screen
+            {% elif i.kind == 'module' %}{{ modules[i.module].name if i.module in modules else i.module }}
+            {% else %}{{ i.url }}{% if i.zoom != 1 %}, zoom {{ i.zoom }}{% endif %}{% if i.refresh_interval %}, every {{ i.refresh_interval }} s{% endif %}{% if i.css %}, own CSS{% endif %}{% endif %}
+          </div>
+        </div>
+        {% if i.kind != 'rotation' %}
+        <div class="du-row-end"><form method="post" action="{{ url_for('ui.content_delete', item_id=i.id) }}"
+              data-confirm="Delete {{ i.name }}? It is removed from every playlist and split screen." data-confirm-yes="Delete"><input type="hidden" name="csrf_token" value="{{ csrf_token() }}"><button class="btn-icon" aria-label="Delete {{ i.name }}" title="Delete">{{ icon('trash') }}</button></form></div>
+        {% endif %}
+      </li>
+      {% else %}
+      <li class="du-row muted">Nothing yet. Add a module or a web page and it's listed here.</li>
+      {% endfor %}
+    </ul>
+  </section>
+  <section class="card card-pad stack" id="add">
+    <h2 class="h2">Add</h2>
+    <div class="picks">
+      <a class="du-chip" href="{{ url_for('ui.content', add='page') }}">{{ icon('link', 'icon-sm') }}Web page</a>
+      <a class="du-chip" href="{{ url_for('ui.content', add='split') }}">{{ icon('grid', 'icon-sm') }}Split screen</a>
+    </div>
+    <h3 class="eyebrow">Modules</h3>
+    <div class="picks">
+      {% for m in modules.values() %}
+      <a class="du-chip" href="{{ url_for('ui.content', module=m.id) }}" title="{{ m.description }}{% if has_eink and not m.eink %} (not designed for e-ink){% endif %}">{{ m.name }}</a>
+      {% endfor %}
+    </div>
+    <p class="small muted">Modules are ready-made and fit a whole screen or any block of a split. Pictures appear in the list once an item has been on a screen.</p>
+  </section>
+</div>
+{% endif %}
+{% endblock %}
+{% block scripts %}
+{% if (split or adding == 'split') and plain_items %}
+<script type="application/json" id="split-data">{{ {'names': plain_names, 'panes': split.panes if split else [], 'hideable': hideable} | tojson }}</script>
+<script src="{{ url_for('static', filename='split-editor.js') }}" defer></script>
+{% endif %}
+{% if module and module.options | selectattr('type', 'equalto', 'ha_pages') | list %}<script src="{{ url_for('static', filename='ha-pages.js') }}" defer></script>{% endif %}
 {% endblock %}

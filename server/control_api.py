@@ -2,7 +2,7 @@ import time
 
 from flask import Blueprint, jsonify, request
 
-from . import eink, modules, services
+from . import eink, messages, modules, services
 from .db import get_db
 
 bp = Blueprint("control_api", __name__, url_prefix="/api/v1")
@@ -84,8 +84,11 @@ def push_override(ref):
     db = get_db()
     d = services.get_display(db, ref)
     body = _body()
+    notice = None
+    if body.get("title") or body.get("text"):
+        notice = messages.notice(body.get("title"), body.get("text"), body.get("icon"), body.get("image"))
     services.push_override(db, d["id"], body.get("url"), body.get("minutes", 5),
-                           content=body.get("content"), content_id=body.get("content_id"))
+                           content=body.get("content"), content_id=body.get("content_id"), message=notice)
     return jsonify(services.get_display(db, d["id"]))
 
 

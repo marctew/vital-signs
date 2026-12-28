@@ -11,7 +11,7 @@
   }
 
   function draw(canvas, width, height, pixels) {
-    var cell = Math.max(4, Math.floor(canvas.parentElement.clientWidth / width));
+    var cell = Math.max(2, Math.floor(canvas.parentElement.clientWidth / width));
     var gap = Math.max(1, Math.round(cell / 6));
     var w = cell * width, h = cell * height, scale = window.devicePixelRatio || 1;
     if (canvas.width !== w * scale) {

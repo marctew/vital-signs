@@ -82,10 +82,10 @@ def test_power_button_matches_the_screen_state(scheduled):
     shown = lambda on: scheduled.poll(displays=[{"connector": "HDMI-A-1", "name": "Left", "screen_on": on}])
     shown(True)
     page = scheduled.client.get("/displays/1").text
-    assert ">Screen off</button>" in page and ">Screen on</button>" not in page
+    assert ">Screen off</span>" in page and ">Screen on</span>" not in page
     shown(False)
     page = scheduled.client.get("/displays/1").text
-    assert ">Screen on</button>" in page and ">Screen off</button>" not in page
+    assert ">Screen on</span>" in page and ">Screen off</span>" not in page
 
 
 def test_playlists_by_time(scheduled):

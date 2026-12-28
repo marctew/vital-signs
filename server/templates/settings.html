@@ -1,53 +1,61 @@
 {% extends "base.html" %}
 {% block title %}Settings · Vital Signs{% endblock %}
 {% block main %}
-<h1>Settings</h1>
-
-<h2>Frigate</h2>
-<form method="post" action="{{ url_for('ui.settings') }}" class="stack"><input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
+{{ page_header('Settings') }}
+{% include "_settings_tabs.html" %}
+<div class="du-settings">
+<section class="card card-pad stack">
+<h2 class="h2">Frigate</h2>
+<form method="post" action="{{ url_for('ui.settings') }}" class="stack form"><input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
   <input type="hidden" name="section" value="general">
-  <label>Frigate address <input name="frigate_url" value="{{ frigate_url }}" placeholder="for example http://192.168.1.30:5000"></label>
-  <p class="muted help">Frigate's unauthenticated port, reachable from both this server and the Pis. Every Frigate cameras module uses it unless it has its own address.</p>
-  <div class="row"><button class="primary">Save</button></div>
+  <label class="field"><span class="label">Frigate address</span><input name="frigate_url" value="{{ frigate_url }}" placeholder="for example http://192.168.1.30:5000" class="input"></label>
+  <p class="hint">Frigate's unauthenticated port, reachable from both this server and the Pis. Every Frigate cameras module uses it unless it has its own address.</p>
+  <div class="row"><button class="btn btn-primary">Save</button></div>
 </form>
 
-<h2>Home Assistant data</h2>
-<form method="post" action="{{ url_for('ui.settings') }}" class="stack"><input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
+</section>
+<section class="card card-pad stack">
+<h2 class="h2">Home Assistant data</h2>
+<form method="post" action="{{ url_for('ui.settings') }}" class="stack form"><input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
   <input type="hidden" name="section" value="ha_api">
-  <label>Home Assistant address <input name="ha_url" value="{{ ha_url }}" placeholder="for example http://192.168.1.10:8123"></label>
-  <label>Long-lived access token <input name="ha_token" type="password" autocomplete="new-password"
-         placeholder="{{ 'Stored. Leave blank to keep it.' if ha_token_set else '' }}"></label>
+  <label class="field"><span class="label">Home Assistant address</span><input name="ha_url" value="{{ ha_url }}" placeholder="for example http://192.168.1.10:8123" class="input"></label>
+  <label class="field"><span class="label">Long-lived access token</span><input name="ha_token" type="password" autocomplete="new-password"
+         placeholder="{{ 'Stored. Leave blank to keep it.' if ha_token_set else '' }}" class="input"></label>
   {% if ha_token_set %}<label class="check"><input type="checkbox" name="ha_token_clear"> Forget the stored token</label>{% endif %}
-  <p class="muted help">Used by modules that show Home Assistant states, such as 3D printers. Only this server talks to Home Assistant; the token never reaches a Pi.
+  <p class="hint">Used by modules that show Home Assistant states, such as 3D printers. Only this server talks to Home Assistant; the token never reaches a Pi.
   Make a token in Home Assistant under your profile, Security, Long-lived access tokens. An administrator's token lets Vital Signs ask for just the entities it needs; any other token works but reads every state each time.</p>
-  <div class="row"><button class="primary">Save</button></div>
+  <div class="row"><button class="btn btn-primary">Save</button></div>
 </form>
 
-<h2>Home Assistant over MQTT</h2>
+</section>
+<section class="card card-pad stack">
+<h2 class="h2">Home Assistant over MQTT</h2>
 <p class="muted">Vital Signs can announce every Pi and display to Home Assistant through the MQTT broker Home Assistant already uses.
 They appear there as devices by themselves: online status, screen on and off, the playlist, what is showing, page problems, the Pi's temperature and power,
-and buttons for Identify, Reload, Next and Previous. Nothing needs configuring in Home Assistant.</p>
+buttons for Identify, Reload, Next and Previous, and a Notice to send words to a screen with <code>notify.send_message</code>. Nothing needs configuring in Home Assistant.</p>
 <p>Status: <strong>{{ status }}</strong></p>
-<form method="post" action="{{ url_for('ui.settings') }}" class="stack"><input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
+<form method="post" action="{{ url_for('ui.settings') }}" class="stack form"><input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
   <label class="check"><input type="checkbox" name="enabled" {% if mqtt.enabled %}checked{% endif %}> Connect to Home Assistant's MQTT broker</label>
-  <label>Broker address <input name="host" value="{{ mqtt.host }}" placeholder="for example 192.168.1.10"></label>
-  <label>Port <input name="port" type="number" min="1" max="65535" value="{{ mqtt.port }}" class="narrow"></label>
-  <label>Username <input name="username" value="{{ mqtt.username }}" autocomplete="off"></label>
-  <label>Password <input name="password" type="password" autocomplete="new-password"
-         placeholder="{{ 'Stored. Leave blank to keep it.' if mqtt.password else '' }}"></label>
-  <label>Discovery prefix <input name="prefix" value="{{ mqtt.prefix }}"></label>
-  <p class="muted help">Leave the prefix as <code>homeassistant</code> unless you changed it in Home Assistant's MQTT settings.
+  <label class="field"><span class="label">Broker address</span><input name="host" value="{{ mqtt.host }}" placeholder="for example 192.168.1.10" class="input"></label>
+  <label class="field"><span class="label">Port</span><input name="port" type="number" min="1" max="65535" value="{{ mqtt.port }}" class="input narrow"></label>
+  <label class="field"><span class="label">Username</span><input name="username" value="{{ mqtt.username }}" autocomplete="off" class="input"></label>
+  <label class="field"><span class="label">Password</span><input name="password" type="password" autocomplete="new-password"
+         placeholder="{{ 'Stored. Leave blank to keep it.' if mqtt.password else '' }}" class="input"></label>
+  <label class="field"><span class="label">Discovery prefix</span><input name="prefix" value="{{ mqtt.prefix }}" class="input"></label>
+  <p class="hint">Leave the prefix as <code>homeassistant</code> unless you changed it in Home Assistant's MQTT settings.
   Use the same broker address and login that your other MQTT devices use.</p>
-  <div class="row"><button class="primary">Save</button></div>
+  <div class="row"><button class="btn btn-primary">Save</button></div>
 </form>
 <p class="muted">For alerts, import the blueprints in the repo's <code>homeassistant/blueprints</code> folder into Home Assistant,
 or build automations on the entities yourself. If this server stops, Home Assistant shows every Vital Signs entity as unavailable.</p>
+</section>
 
 {% if auth_enabled %}{% with sso_linked=sso_is_linked(), sso_password_off=None, sso_urls={"unlink": url_for("auth.sso_unlink")} %}
-<div class="sso-settings">{% include "partials/sso_card.html" %}</div>{% endwith %}{% endif %}
+{% include "partials/sso_card.html" %}{% endwith %}{% endif %}
 
 {% if design_status is defined %}
-<div class="design-settings">{% include "partials/design_card.html" %}</div>
-<script src="{{ url_for('static', filename='design/design-card.js') }}" defer></script>
+{% include "partials/design_card.html" %}
 {% endif %}
+</div>
 {% endblock %}
+{% block scripts %}{% if design_status is defined %}<script src="{{ url_for('static', filename='design/design-card.js') }}" defer></script>{% endif %}{% endblock %}

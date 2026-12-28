@@ -1,27 +1,28 @@
 {% extends "base.html" %}
+{% block title %}Playlists · Vital Signs{% endblock %}
 {% block main %}
-<h1>Playlists</h1>
-<table>
-  <thead><tr><th>Name</th><th>Items</th><th></th></tr></thead>
-  <tbody>
-  {% for p in playlists %}
-    <tr>
-      <td><a href="{{ url_for('ui.playlist', playlist_id=p.id) }}">{{ p.name }}</a></td>
-      <td>{{ p.item_count }}</td>
-      <td>
-        <form method="post" action="{{ url_for('ui.playlist_delete', playlist_id=p.id) }}"
-              data-confirm="Delete playlist {{ p.name }}? Displays showing it go blank."><input type="hidden" name="csrf_token" value="{{ csrf_token() }}"><button class="danger">Delete</button></form>
-      </td>
-    </tr>
-  {% else %}
-    <tr><td colspan="3" class="muted">No playlists yet. A playlist with one item is a static screen.</td></tr>
-  {% endfor %}
-  </tbody>
-</table>
-
-<h2>New playlist</h2>
-<form method="post" action="{{ url_for('ui.playlist_create') }}" class="row"><input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
-  <label>Name <input name="name" required></label>
-  <button class="primary">Create</button>
-</form>
+{{ page_header('Playlists', 'What a screen shows, in turn. One item makes a static screen.') }}
+<div class="du-cols-main">
+  <section class="card">
+    <ul class="du-rows">
+      {% for p in playlists %}
+      <li class="du-row">
+        <span class="du-row-lead">{{ icon('stack') }}</span>
+        <div class="du-row-main"><a class="block du-row-title" href="{{ url_for('ui.playlist', playlist_id=p.id) }}">{{ p.name }}</a>
+          <div class="du-row-sub">{{ p.item_count }} item{{ '' if p.item_count == 1 else 's' }}</div></div>
+        <div class="du-row-end"><form method="post" action="{{ url_for('ui.playlist_delete', playlist_id=p.id) }}" data-confirm="Delete playlist {{ p.name }}? Displays showing it go blank." data-confirm-yes="Delete"><input type="hidden" name="csrf_token" value="{{ csrf_token() }}"><button class="btn-icon" aria-label="Delete {{ p.name }}" title="Delete">{{ icon('trash') }}</button></form></div>
+      </li>
+      {% else %}
+      <li class="du-row muted">No playlists yet.</li>
+      {% endfor %}
+    </ul>
+  </section>
+  <section class="card card-pad stack">
+    <h2 class="h2">New playlist</h2>
+    <form method="post" action="{{ url_for('ui.playlist_create') }}" class="line"><input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
+      <label class="field grow"><span class="label">Name</span><input name="name" required class="input"></label>
+      <button class="btn btn-primary">Create</button>
+    </form>
+  </section>
+</div>
 {% endblock %}

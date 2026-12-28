@@ -120,7 +120,7 @@ def test_bridge_publishes_changes_only_and_removes_forgotten_displays(home):
     bridge.client.sent.clear()
     bridge.sync(conn)
     cleared = [t for t, payload, _ in bridge.client.sent if payload == ""]
-    assert "homeassistant/switch/vitalsigns_display_2_screen/config" in cleared and len(cleared) == 9
+    assert "homeassistant/switch/vitalsigns_display_2_screen/config" in cleared and len(cleared) == 10
     assert not any("display_1" in t for t in cleared)
 
 

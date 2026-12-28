@@ -19,8 +19,9 @@ AGENT = {"Authorization": "Bearer agent-token"}
 def fresh_module_state():
     """Module data caches and failure back-offs live in memory, keyed by content id: every test starts clean."""
     from server import auth, modules
-    for state in (modules._cache, modules._failures, modules._last_failure, modules._source_down, auth._fails):
+    for state in (modules._cache, modules._failures, modules._last_failure, modules._source_down):
         state.clear()
+    auth.lockout.clear()
     yield
 
 

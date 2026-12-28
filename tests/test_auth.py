@@ -7,7 +7,7 @@ from server import auth
 
 @pytest.fixture(autouse=True)
 def no_login_delay(monkeypatch):
-    monkeypatch.setattr(auth.time, "sleep", lambda seconds: None)
+    monkeypatch.setattr(auth.lockout, "delay", 0)
 
 
 def test_everything_is_open_without_a_password(server):

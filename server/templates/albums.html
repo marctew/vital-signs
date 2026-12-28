@@ -1,38 +1,41 @@
 {% extends "base.html" %}
 {% block title %}Photos · Vital Signs{% endblock %}
 {% block main %}
-<h1>Photos</h1>
-<p class="muted">Albums for the Photo frame module. Add a Photo frame under <a href="{{ url_for('ui.content') }}">Content</a> and give it an album's name.
+{{ page_header('Photos') }}
+<p class="muted intro">Albums for the Photo frame module. Add a Photo frame under <a class="link" href="{{ url_for('ui.content') }}">Content</a> and give it an album's name.
 Photos are turned the right way up and scaled down as they are uploaded. Anyone on your network who knows a photo's address can open it without signing in, because the displays have to.</p>
 
+<div class="du-stack">
 {% for album in albums %}
-<section class="card album">
-  <div class="row spread">
-    <h2>{{ album.name }} <span class="muted">{{ album.photos | length }} photo{{ '' if album.photos | length == 1 else 's' }}</span></h2>
+<section class="card card-pad stack">
+  <div class="row-between">
+    <h2 class="h2">{{ album.name }} <span class="small muted">{{ album.photos | length }} photo{{ '' if album.photos | length == 1 else 's' }}</span></h2>
     <form method="post" action="{{ url_for('photos.album_delete', album=album.name) }}"
-          data-confirm="Delete the album {{ album.name }} and every photo in it?"><input type="hidden" name="csrf_token" value="{{ csrf_token() }}"><button class="danger">Delete album</button></form>
+          data-confirm="Delete the album {{ album.name }} and every photo in it?"><input type="hidden" name="csrf_token" value="{{ csrf_token() }}"><button class="btn btn-ghost text-danger">Delete album</button></form>
   </div>
-  <form method="post" action="{{ url_for('photos.album_upload', album=album.name) }}" enctype="multipart/form-data" class="row"><input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
-    <label>Add photos <input type="file" name="files" accept="image/*" multiple required></label>
-    <button class="primary">Upload</button>
+  <form method="post" action="{{ url_for('photos.album_upload', album=album.name) }}" enctype="multipart/form-data" class="line"><input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
+    <label class="field"><span class="label">Add photos</span><input type="file" name="files" accept="image/*" multiple required class="file"></label>
+    <button class="btn btn-primary">Upload</button>
   </form>
   <div class="thumbs">
     {% for photo in album.photos %}
     <form method="post" action="{{ url_for('photos.photo_delete', album=album.name, filename=photo.name) }}" class="thumb-item"
           data-confirm="Delete {{ photo.name }}?"><input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
       <img src="{{ url_for('photos.thumb', album=album.name, filename=photo.name) }}" alt="{{ photo.name }}" loading="lazy">
-      <button class="danger" aria-label="Delete {{ photo.name }}" title="Delete {{ photo.name }}">×</button>
+      <button class="btn-icon" aria-label="Delete {{ photo.name }}" title="Delete {{ photo.name }}">{{ icon('x', 'icon-sm') }}</button>
     </form>
     {% endfor %}
   </div>
 </section>
 {% else %}
-<p class="muted">No albums yet.</p>
+{{ empty_state('No albums yet', 'Make one below, fill it with photos, then add a Photo frame under Content.', 'image') }}
 {% endfor %}
-
-<h2>New album</h2>
-<form method="post" action="{{ url_for('photos.album_create') }}" class="row"><input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
-  <label>Name <input name="name" required maxlength="50" placeholder="e.g. Holidays"></label>
-  <button class="primary">Create</button>
+<section class="card card-pad stack">
+<h2 class="h2">New album</h2>
+<form method="post" action="{{ url_for('photos.album_create') }}" class="line"><input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
+  <label class="field"><span class="label">Name</span><input name="name" required maxlength="50" placeholder="e.g. Holidays" class="input"></label>
+  <button class="btn btn-primary">Create</button>
 </form>
+</section>
+</div>
 {% endblock %}

@@ -12,11 +12,11 @@ import json
 import logging
 import re
 import threading
-import time
 from datetime import datetime, timezone
 
 from . import db as database
 from . import eink, services
+from . import messages as sent
 
 log = logging.getLogger("server.ha_mqtt")
 
@@ -26,6 +26,7 @@ SYNC_SECONDS = 3
 SETTINGS = ("mqtt_enabled", "mqtt_host", "mqtt_port", "mqtt_username", "mqtt_password", "mqtt_discovery_prefix")
 NO_PLAYLIST = "None"
 SHOW_MINUTES = 10        # how long choosing something in an e-ink display's Show select keeps it up
+NOTICE_MINUTES = 10      # how long a notice sent with notify.send_message stays up
 
 # (key in the agent's health readings, name, extra discovery fields)
 AGENT_SENSORS = (
@@ -178,6 +179,7 @@ def build_messages(db, prefix):
             "name": "Page problem", "device_class": "problem", "state_topic": f"{base}/state",
             "value_template": "{{ value_json.problem }}", "json_attributes_topic": f"{base}/state",
             "json_attributes_template": "{{ {'errors': value_json.errors} | tojson }}"}, device)
+        _notice_entity(uid, base, entity, device)
         for action, name, icon in DISPLAY_BUTTONS:
             entity("button", f"{uid}_{action}", {"name": name, "icon": icon, "command_topic": f"{base}/press/{action}"}, device)
 
@@ -195,6 +197,17 @@ def build_messages(db, prefix):
             "errors": errors[:10],
         }, sort_keys=True)
     return messages
+
+
+def _override_name(override):
+    """What the Show select says while something was sent to the display."""
+    return {"notice": "a notice", "photo": "a photo", "link": "an address"}.get(override["kind"]) or override["name"]
+
+
+def _notice_entity(uid, base, entity, device):
+    """notify.send_message on this puts the words on the display: the first line big, the rest under it."""
+    entity("notify", f"{uid}_notice", {"name": "Notice", "icon": "mdi:message-text", "command_topic": f"{base}/set/notice"},
+           device)
 
 
 def _stamp(when):
@@ -230,7 +243,7 @@ def _eink_messages(d, playlists, content, entity, messages):
         "stale": on_off(e["stale"]), "last_seen": _stamp(e["last_seen"]), "next_due": _stamp(e["next_expected_at"]),
         "drawn": _stamp(e["drawn_at"]), "firmware": e["firmware"] or "unknown",
         "playlist": d["playlist"]["name"] if d["playlist"] else NO_PLAYLIST,
-        "show": (d["override"]["content"] or "an address") if d["override"] else eink.SHOW_PLAYLIST,
+        "show": _override_name(d["override"]) if d["override"] else eink.SHOW_PLAYLIST,
     }
     if not e["mains"] and e["battery_percent"] is not None:
         reading("sensor", "battery", "Battery", device_class="battery", unit_of_measurement="%", state_class="measurement")
@@ -255,6 +268,7 @@ def _eink_messages(d, playlists, content, entity, messages):
         "name": "Show", "icon": "mdi:television-guide", "options": options,
         "state_topic": f"{base}/state", "value_template": "{{ value_json.show }}",
         "command_topic": f"{base}/set/show"}, device)
+    _notice_entity(uid, base, entity, device)
     entity("button", f"{uid}_refresh", {"name": "Draw again", "icon": "mdi:refresh", "command_topic": f"{base}/press/refresh"}, device)
     messages[f"{base}/state"] = json.dumps(state, sort_keys=True)
 
@@ -283,7 +297,7 @@ def _awtrix_messages(d, playlists, content, entity, messages):
         "name": "Playlist", "icon": "mdi:playlist-play", "options": [NO_PLAYLIST] + playlists,
         "state_topic": f"{base}/state", "value_template": "{{ value_json.playlist }}",
         "command_topic": f"{base}/set/playlist"}, device)
-    show = (d["override"]["content"] or "an address") if d["override"] else eink.SHOW_PLAYLIST
+    show = _override_name(d["override"]) if d["override"] else eink.SHOW_PLAYLIST
     options = [eink.SHOW_PLAYLIST] + [name for name in dict.fromkeys(content) if name != eink.SHOW_PLAYLIST]
     if show not in options:
         options.append(show)
@@ -291,6 +305,7 @@ def _awtrix_messages(d, playlists, content, entity, messages):
         "name": "Show", "icon": "mdi:television-guide", "options": options,
         "state_topic": f"{base}/state", "value_template": "{{ value_json.show }}",
         "command_topic": f"{base}/set/show"}, device)
+    _notice_entity(uid, base, entity, device)
     errors = [f"{e.get('name')}: {e.get('error')}" for e in d["errors"] or []]
     messages[f"{base}/state"] = json.dumps({
         "online": on_off(d["online"]), "screen": on_off(d["online"] and d["screen_on"]),
@@ -325,6 +340,9 @@ def handle_command(db, topic, payload):
                 else:
                     services.push_override(db, display["id"], None, SHOW_MINUTES, content=payload)
                 return f"{display['name']}: show {payload}"
+            if verb == "set" and what == "notice" and payload:
+                services.push_override(db, display["id"], None, NOTICE_MINUTES, message=sent.notice(text=payload))
+                return f"{display['name']}: a notice"       # not its words: this goes in the log
             if verb == "press" and what == "refresh" and display["kind"] == "eink":
                 eink.force_render(db, display["id"])
                 return f"{display['name']}: draw again"

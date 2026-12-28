@@ -154,7 +154,7 @@ For Home Assistant, n8n and the admin UI. Requests need `Authorization: Bearer <
 | POST | `/api/v1/agents/<hostname or id>/reboot` | | Reboot that Pi |
 | PUT | `/api/v1/displays/<display>/assignment` | `{"playlist_id": 3}` or `{"playlist": "Name"}`; `null` unassigns | Assign a playlist |
 | GET | `/api/v1/content` | | List content items (id, name, kind, url) |
-| POST | `/api/v1/displays/<display>/override` | `{"url": "https://…", "minutes": 5}`, or `{"content": "Meal plan"}` or `{"content_id": 12}` in place of `url` | Push an override: an address, or a content item by name (case does not matter) or id, shown with its own zoom, CSS and settings |
+| POST | `/api/v1/displays/<display>/override` | `{"url": "https://…", "minutes": 5}`, or `{"content": "Meal plan"}` or `{"content_id": 12}` in place of `url` | Push an override: words (see below), an address, or a content item by name (case does not matter) or id, shown with its own zoom, CSS and settings |
 | DELETE | `/api/v1/displays/<display>/override` | | Clear the override |
 | GET | `/api/v1/schedules` | | List screen power schedules |
 | PUT | `/api/v1/displays/<display>/power-schedules` | `{"schedule_ids": [1, 2]}` or `{"schedules": ["Mornings"]}`; empty for always on | Assign screen power schedules |
@@ -169,6 +169,10 @@ For Home Assistant, n8n and the admin UI. Requests need `Authorization: Bearer <
 | POST | `/api/v1/displays/<display>/next` | | Skip to the next playlist item |
 | POST | `/api/v1/displays/<display>/previous` | | Go back to the previous playlist item |
 | POST | `/api/v1/displays/<display>/vnc` | | Make this display the one VNC shows |
+
+**Words on a screen.** In place of `url` or `content`, an override can be `{"title": "Leave in 10 minutes", "text": "Dentist, 14:30", "icon": "leave", "image": "http://…/art.jpg", "minutes": 10}`. Only `title` (up to 200 characters) is needed; `text` is up to 400. `icon` is one of `bell`, `info`, `alert`, `done`, `calendar`, `clock`, `leave`, `music`, `home`; `image` is an http(s) address the screens can reach, shown above the words. The server makes the page, so a Pi agent sees an ordinary local page override and needs no update. An e-ink display draws it flat at its next wake; a pixel clock scrolls the words with its own icon and no picture.
+
+A display's `override` in this API also has `kind` (`notice`, `photo`, `content` or `link`) and `name`, and the display has `showing`: what's on it now, in words.
 
 Errors are `{"error": "message"}` with a 4xx status.
 

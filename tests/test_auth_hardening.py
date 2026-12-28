@@ -10,7 +10,7 @@ PASSWORD = "correct horse"
 
 @pytest.fixture(autouse=True)
 def no_login_delay(monkeypatch):
-    monkeypatch.setattr(auth.time, "sleep", lambda seconds: None)
+    monkeypatch.setattr(auth.lockout, "delay", 0)
 
 
 def plain(server):
@@ -108,8 +108,11 @@ def test_every_page_carries_the_token(server):
     page = c.get("/").text
     want = token(c)
     assert f'<meta name="csrf-token" content="{want}">' in page
-    assert 'headers.set("X-CSRF-Token", token)' in page
-    for path in ("/", "/playlists", "/content", "/schedules", "/albums", "/local-pages", "/settings", "/send"):
+    head = page.split("</head>")[0]
+    assert '<script src="/static/csrf.js' in head, "in place before any page script runs"
+    assert 'headers.set("X-CSRF-Token", token)' in c.get("/static/csrf.js").text
+    for path in ("/", "/playlists", "/content", "/schedules", "/albums", "/local-pages", "/settings", "/settings/devices", "/send",
+                 "/content?add=page"):
         html = c.get(path).text
         assert html.count("<form") == html.count(f'name="csrf_token" value="{want}"'), path
 
@@ -122,26 +125,28 @@ def _wrong(c, n, **kw):
     return r
 
 
-def test_five_wrong_passwords_lock_an_address_for_a_minute(server):
+def test_five_wrong_passwords_lock_an_address(server):
     auth.set_password(server.data_dir, PASSWORD)
     c = plain(server)
     assert "Wrong password" in _wrong(c, 4).text
-    assert "wait 1 min" in _wrong(c, 1).text
+    r = _wrong(c, 1)
+    assert r.status_code == 429 and "Try again in 15 minutes." in r.text
     r = c.post("/login", data={"password": PASSWORD})
-    assert r.status_code == 200 and "Too many wrong passwords. Try again in 1 min." in r.text
+    assert r.status_code == 429 and "Too many wrong passwords. Try again in 15 minutes." in r.text, "even the right one"
     other = plain(server)
     assert other.post("/login", data={"password": PASSWORD}, environ_base={"REMOTE_ADDR": "192.168.4.20"}).status_code == 302
 
 
-def test_the_steps_are_1_5_then_15_minutes(server, monkeypatch):
+def test_the_lock_ends_after_15_minutes(server, monkeypatch):
     auth.set_password(server.data_dir, PASSWORD)
     now = [1000.0]
-    monkeypatch.setattr(auth.time, "time", lambda: now[0])
+    monkeypatch.setattr(auth.du_web.time, "monotonic", lambda: now[0])
     c = plain(server)
-    for expected in (60, 300, 900, 900):
-        _wrong(c, 5)
-        assert auth.locked_for("127.0.0.1") == expected
-        now[0] += expected + 1
+    _wrong(c, 5)
+    now[0] += 15 * 60 - 1
+    assert c.post("/login", data={"password": PASSWORD}).status_code == 429
+    now[0] += 2
+    assert c.post("/login", data={"password": PASSWORD}).status_code == 302
 
 
 def test_success_resets_the_count(server):
@@ -149,8 +154,8 @@ def test_success_resets_the_count(server):
     c = plain(server)
     _wrong(c, 4)
     assert c.post("/login", data={"password": PASSWORD}).status_code == 302
-    assert "127.0.0.1" not in auth._fails
-    assert "wait" not in _wrong(c, 4).text
+    assert "127.0.0.1" not in auth.lockout._failed
+    assert "Too many" not in _wrong(c, 4).text
 
 
 CLOUDFLARED = {"REMOTE_ADDR": auth.DEFAULT_TUNNEL_PEER}
@@ -161,9 +166,8 @@ def test_through_the_tunnel_the_lockout_is_per_visitor(server):
     c = plain(server)
     tunnel = {"CF-Connecting-IP": "203.0.113.9", "X-Forwarded-Proto": "https"}
     base = "https://vitalsigns.marctew.co.uk"
-    assert "wait 1 min" in _wrong(c, 5, headers=tunnel, base_url=base, environ_base=CLOUDFLARED).text
-    assert "203.0.113.9" in auth._fails
-    assert auth.DEFAULT_TUNNEL_PEER not in auth._fails
+    assert "Too many" in _wrong(c, 5, headers=tunnel, base_url=base, environ_base=CLOUDFLARED).text
+    assert auth.lockout.wait("203.0.113.9") and not auth.lockout.wait(auth.DEFAULT_TUNNEL_PEER)
     other = plain(server)
     r = other.post("/login", data={"password": PASSWORD}, base_url=base, environ_base=CLOUDFLARED,
                    headers={**tunnel, "CF-Connecting-IP": "198.51.100.7"})
@@ -177,10 +181,10 @@ def test_a_fake_cf_connecting_ip_on_the_lan_doesnt_dodge_the_lockout(server):
     lan = {"REMOTE_ADDR": "192.168.4.20"}
     for n in range(5):
         c.post("/login", data={"password": "nope"}, environ_base=lan, headers={"CF-Connecting-IP": f"203.0.113.{n}"})
-    assert auth.locked_for("192.168.4.20") > 0
-    assert not any(addr.startswith("203.0.113.") for addr in auth._fails)
+    assert auth.lockout.wait("192.168.4.20") > 0
+    assert not any(addr.startswith("203.0.113.") for addr in auth.lockout._failed)
     r = c.post("/login", data={"password": PASSWORD}, environ_base=lan, headers={"CF-Connecting-IP": "203.0.113.99"})
-    assert r.status_code == 200 and "Too many wrong passwords" in r.text
+    assert r.status_code == 429 and "Too many wrong passwords" in r.text
 
 
 def test_the_tunnel_peer_comes_from_the_environment(server, monkeypatch):
@@ -190,10 +194,10 @@ def test_the_tunnel_peer_comes_from_the_environment(server, monkeypatch):
     tunnel = {"CF-Connecting-IP": "203.0.113.9", "X-Forwarded-Proto": "https"}
     base = "https://vitalsigns.marctew.co.uk"
     _wrong(c, 1, headers=tunnel, base_url=base, environ_base={"REMOTE_ADDR": "192.168.4.200"})
-    assert "203.0.113.9" in auth._fails
-    auth._fails.clear()
+    assert "203.0.113.9" in auth.lockout._failed
+    auth.lockout.clear()
     _wrong(c, 1, headers=tunnel, base_url=base, environ_base=CLOUDFLARED)   # the default is no longer trusted
-    assert list(auth._fails) == [auth.DEFAULT_TUNNEL_PEER]
+    assert list(auth.lockout._failed) == [auth.DEFAULT_TUNNEL_PEER]
 
 
 def test_x_forwarded_for_doesnt_dodge_the_lockout_on_the_lan(server):
@@ -201,7 +205,7 @@ def test_x_forwarded_for_doesnt_dodge_the_lockout_on_the_lan(server):
     c = plain(server)
     for n in range(5):
         c.post("/login", data={"password": "nope"}, headers={"X-Forwarded-For": f"10.0.0.{n}"})
-    assert auth.locked_for("127.0.0.1") > 0
+    assert auth.lockout.wait("127.0.0.1") > 0
 
 
 # ---- safe_next ----------------------------------------------------------------------------------

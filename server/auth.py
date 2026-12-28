@@ -26,18 +26,17 @@ Sign in with Pocket ID (design-uniformity APP-STANDARD 14, du_auth.py), when VIT
 in as the one owner, the password always stays, and Pocket ID never signs anyone in while no password is set.
 """
 import hmac
-import ipaddress
 import json
 import logging
 import os
 import secrets
-import threading
-import time
 from urllib.parse import urlsplit
 
 from flask import (Blueprint, abort, current_app, flash, jsonify, redirect, render_template, request, session,
                    url_for)
 from werkzeug.security import check_password_hash, generate_password_hash
+
+from . import du_web                          # copied in by the design updater: the lockout, CSRF, safe_next, headers
 
 try:
     from . import du_auth                     # copied in by the design updater; needs authlib and requests
@@ -60,10 +59,8 @@ TUNNEL_BLUEPRINTS = frozenset({"ui", "photos", "auth", "du_auth", "design_unifor
 TUNNEL_ENDPOINTS = frozenset({"static", "screenshot", "preview"})
 TUNNEL_OPEN = ("/static/", "/login", "/manifest.webmanifest", "/favicon.ico")
 
-LOCK_STEPS = (60, 300, 900)       # seconds, after 5, 10 and 15 wrong passwords (as Docket)
-FAILS_PER_STEP = 5
-_fails = {}                       # address -> (wrong passwords, locked until)
-_fails_lock = threading.Lock()
+# Five wrong passwords from an address lock it for 15 minutes (APP-STANDARD 4 and 9).
+lockout = du_web.Lockout(on_lock=lambda addr: logging.getLogger(__name__).warning("login: %s locked out for 15 minutes", addr))
 
 
 # ---- password and auth.json ---------------------------------------------------------------------
@@ -166,20 +163,13 @@ def sign_in(person=OWNER):
 
 # ---- CSRF ---------------------------------------------------------------------------------------
 
+csrf_ok = du_web.csrf_ok
+
+
 @bp.app_template_global()
 def csrf_token():
     """The session's CSRF token, made on first use: in base.html's <meta> and every form's hidden field."""
-    if "csrf" not in session:
-        session["csrf"] = secrets.token_urlsafe(24)
-    return session["csrf"]
-
-
-def csrf_ok():
-    """The X-CSRF-Token header or csrf_token field matches the session's. Compared as bytes, so a non-ASCII
-    token is refused rather than raising."""
-    sent = request.headers.get("X-CSRF-Token") or request.form.get("csrf_token")
-    want = session.get("csrf")
-    return bool(sent) and bool(want) and hmac.compare_digest(str(sent).encode(), str(want).encode())
+    return du_web.csrf_token()
 
 
 def _back():
@@ -223,12 +213,7 @@ def from_tunnel():
 
 def from_home_network():
     """A direct request from a private address, never one that came through the tunnel (APP-STANDARD 9)."""
-    if from_tunnel():
-        return False
-    try:
-        return ipaddress.ip_address(request.remote_addr or "").is_private
-    except ValueError:
-        return False
+    return not du_web.from_outside(tunnel_peer())
 
 
 def tunnel_allowed():
@@ -271,55 +256,14 @@ def require_login():
 
 
 def safe_next(target):
-    """Only a path in this app. Browsers drop tabs and newlines, so "/<tab>/evil" would become "//evil": any
-    control character or backslash is refused outright (APP-STANDARD 14, design v1.31)."""
-    home = url_for("ui.dashboard")
-    if not target or any(ord(c) < 32 or ord(c) == 127 or c == "\\" for c in target):
-        return home
-    try:
-        parts = urlsplit(target)
-    except ValueError:
-        return home
-    if parts.scheme or parts.netloc or not target.startswith("/") or target.startswith("//"):
-        return home
-    return target
+    """Only a path in this app (APP-STANDARD 14); anything else is the dashboard."""
+    return du_web.safe_next(target, url_for("ui.dashboard"))
 
-
-# ---- the lockout (APP-STANDARD 4 and 9): per address, the visitor's own through the tunnel ----------
 
 def client_addr():
     """Whom to count wrong passwords against: the visitor's own address (CF-Connecting-IP) when the request came
-    from cloudflared, otherwise the TCP peer. A LAN client sending its own CF-Connecting-IP is still counted by its
-    real address, so changing the header doesn't reset the count."""
-    if from_tunnel_peer():
-        return request.headers.get("CF-Connecting-IP") or request.remote_addr or "?"
-    return request.remote_addr or "?"
-
-
-def locked_for(addr):
-    with _fails_lock:
-        _, until = _fails.get(addr, (0, 0))
-    return max(0, int(until - time.time()))
-
-
-def _record_failure(addr):
-    with _fails_lock:
-        n, until = _fails.get(addr, (0, 0))
-        n += 1
-        if n % FAILS_PER_STEP == 0:
-            step = min(n // FAILS_PER_STEP, len(LOCK_STEPS)) - 1
-            until = time.time() + LOCK_STEPS[step]
-            current_app.logger.warning("login: %s locked out for %ss after %s wrong passwords", addr, LOCK_STEPS[step], n)
-        _fails[addr] = (n, until)
-
-
-def _clear_failures(addr):
-    with _fails_lock:
-        _fails.pop(addr, None)
-
-
-def _minutes(seconds):
-    return f"{max(1, -(-seconds // 60))} min"
+    from cloudflared, otherwise the TCP peer, so a LAN client sending its own header doesn't reset its count."""
+    return du_web.client_addr(tunnel_peer())
 
 
 @bp.route("/login", methods=["GET", "POST"])
@@ -327,23 +271,18 @@ def login():
     target = safe_next(request.values.get("next"))
     if not enabled():
         return redirect(target)
-    error = None
+    error, wait = None, 0
     if request.method == "POST":
-        addr = client_addr()
-        wait = locked_for(addr)
-        if wait:
-            error = f"Too many wrong passwords. Try again in {_minutes(wait)}."
-        elif check_password_hash(_password_file().read_text(encoding="utf-8").strip(),
-                                 request.form.get("password", "")):
-            _clear_failures(addr)
+        with lockout.attempt(client_addr()) as attempt:     # a wrong one waits a second before it's answered
+            if not attempt.wait:
+                attempt.right = check_password_hash(_password_file().read_text(encoding="utf-8").strip(),
+                                                    request.form.get("password", ""))
+        if attempt.right:
             sign_in()
             return redirect(target)
-        else:
-            _record_failure(addr)
-            time.sleep(1)   # slow down guessing
-            wait = locked_for(addr)
-            error = f"Wrong password. Too many tries, so wait {_minutes(wait)}." if wait else "Wrong password"
-    return render_template("login.html", error=error, next=target)
+        wait = lockout.wait(client_addr()) or attempt.wait
+        error = du_web.too_many(wait) if wait else "Wrong password"
+    return render_template("login.html", error=error, next=target), 429 if wait else 200
 
 
 @bp.post("/logout")

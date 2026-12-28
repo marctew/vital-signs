@@ -120,8 +120,8 @@ def test_login_is_sent_and_the_password_kept_when_left_empty(server, clock):
 
 def test_dashboard_and_display_page_show_the_clock(server, clock):
     add_clock(server)
-    page = server.client.get("/").get_data(as_text=True)
-    assert "Add a pixel clock" in page and "pixel clock" in page and "data-matrix=" in page
+    assert "data-matrix=" in server.client.get("/").text
+    assert "Add a pixel clock" in server.client.get("/settings/devices").text
     page = server.client.get(f"/displays/{display_id(server)}").get_data(as_text=True)
     assert "Test panel" in page and "awtrix.js" in page
     assert "Identify" not in page and "Zoom for everything" not in page and "VNC here" not in page
@@ -142,7 +142,7 @@ def test_home_assistant_gets_the_clocks_own_entities_only(server, clock):
     messages = ha_mqtt.build_messages(db, "homeassistant")
     configs = {t.split("/")[2]: json.loads(v) for t, v in messages.items() if t.endswith("/config")}
     assert set(configs) == {f"vitalsigns_display_{did}_{k}" for k in ("online", "showing", "problem", "screen",
-                                                                       "playlist", "show")}
+                                                                       "playlist", "show", "notice")}
     assert configs[f"vitalsigns_display_{did}_online"]["device"]["manufacturer"] == "AWTRIX"
     state = json.loads(messages[f"vitalsigns/display/{did}/state"])
     assert state["online"] == "ON" and state["showing"] == "Time" and state["show"] == "Playlist"

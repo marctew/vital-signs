@@ -46,6 +46,14 @@ def _display_dict(db, row, now):
     override = db.execute(
         "SELECT * FROM overrides WHERE display_id = ? AND expires_at > ? ORDER BY id DESC LIMIT 1",
         (row["id"], now)).fetchone()
+    kind, name, message, current = None, None, None, status.get("current")
+    if override:
+        from . import messages      # messages imports this module
+        message = messages.load(override["message"])
+        name = messages.label(message) if message else _content_name(db, override["content_id"]) or override["url"]
+        kind = ("photo" if message.get("photo") else "notice") if message else "content" if override["content_id"] else "link"
+        if current and current.get("override"):     # the agent only knows its address
+            current = {**current, "name": name}
     d = {
         "id": row["id"],
         "kind": row["kind"],
@@ -70,6 +78,9 @@ def _display_dict(db, row, now):
             "url": override["url"],
             "content_id": override["content_id"],
             "content": _content_name(db, override["content_id"]),
+            "kind": kind,
+            "name": name,
+            "message": message,
             "expires_at": override["expires_at"],
             "remaining_s": round(override["expires_at"] - now),
         } if override else None,
@@ -80,18 +91,33 @@ def _display_dict(db, row, now):
         "browser_memory_mb": status.get("browser_memory_mb"),
         "browser": status.get("browser", ""),
         "placement_ok": status.get("placement_ok", True),
-        "current": status.get("current"),
+        "current": current,
         "errors": status.get("errors", []),
         "screenshot_url": f"/screenshots/{row['id']}.jpg?t={int(row['screenshot_at'])}"
         if row["screenshot_at"] else None,
     }
+    d["showing"] = ""       # filled in below; here so the order of the fields is the same for every kind
     if row["kind"] == "eink":
         from . import eink      # eink imports this module
         d.update(eink.display_fields(db, row, now))
     elif row["kind"] == "awtrix":
         from . import awtrix    # awtrix imports this module
         d.update(awtrix.display_fields(db, row, now))
+    d["showing"] = _showing(d)
     return d
+
+
+def _showing(d):
+    """What a display shows, in words, for the admin pages."""
+    if d["browser"] == "down":
+        text = "Browser restarting"
+    elif d["override"]:
+        text = f"{d['override']['name']}, {max(1, round(d['override']['remaining_s'] / 60))} min left"
+    elif d["current"]:
+        text = d["current"].get("name") or d["current"].get("url") or "Nothing"
+    else:
+        text = "Nothing yet"
+    return text + (" (window not placed correctly)" if d["placement_ok"] is False else "")
 
 
 def _content_name(db, content_id):
@@ -176,11 +202,16 @@ def assign(db, display_id, playlist_id):
     db.commit()
 
 
-def push_override(db, display_id, url, minutes, content=None, content_id=None):
-    """Show something else on a display for a while: an address, or a content item (by name or id),
-    which brings its own zoom, CSS and module settings."""
+def push_override(db, display_id, url, minutes, content=None, content_id=None, message=None):
+    """Show something else on a display for a while: an address, a content item (by name or id), which brings
+    its own zoom, CSS and module settings, or a message: messages.notice() or messages.photo()."""
+    from . import messages
     item = None
-    if content or content_id not in (None, ""):
+    if message:
+        if message.get("photo") and get_display(db, display_id)["kind"] == "awtrix":
+            raise ServiceError("A pixel clock can't show a photo")
+        url = messages.new_url()
+    elif content or content_id not in (None, ""):
         item = find_content(db, content, content_id)
         url = item["url"]
     url = check_url(url)
@@ -191,16 +222,20 @@ def push_override(db, display_id, url, minutes, content=None, content_id=None):
     if not 0 < minutes <= 24 * 60:
         raise ServiceError("minutes must be between 0 and 1440")
     db.execute("DELETE FROM overrides WHERE display_id = ?", (display_id,))
-    db.execute("INSERT INTO overrides (display_id, url, expires_at, content_id) VALUES (?, ?, ?, ?)",
-               (display_id, url, time.time() + minutes * 60, item["id"] if item else None))
+    db.execute("INSERT INTO overrides (display_id, url, expires_at, content_id, message) VALUES (?, ?, ?, ?, ?)",
+               (display_id, url, time.time() + minutes * 60, item["id"] if item else None,
+                json.dumps(message) if message else ""))
     db.commit()
+    messages.prune(db)
     from . import eink
     eink.wake_renderer()        # an e-ink display's picture of it is drawn straight away
 
 
 def clear_override(db, display_id):
+    from . import messages
     db.execute("DELETE FROM overrides WHERE display_id = ?", (display_id,))
     db.commit()
+    messages.prune(db)
 
 
 def set_display_transition(db, display_id, transition):
@@ -673,7 +708,9 @@ def desired_state(db, agent_id):
     display should show (including an override expiring) changes it.
     """
     now = time.time()
-    db.execute("DELETE FROM overrides WHERE expires_at <= ?", (now,))
+    if db.execute("DELETE FROM overrides WHERE expires_at <= ?", (now,)).rowcount:
+        from . import messages
+        messages.prune(db)
     state = {}
     remaining = {}
     for d in db.execute("SELECT * FROM displays WHERE agent_id = ?", (agent_id,)).fetchall():

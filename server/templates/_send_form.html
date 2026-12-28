@@ -1,0 +1,50 @@
+{# Send something to a screen for a while: on the Send page, and beside the list on Displays. static/send.js shows the
+   fields for what's chosen and rules out the screens that can't show it. Needs displays and send (ui.send_choices()). #}
+{% from "macros/icons.html" import icon %}
+{% macro pick(name, value, text, checked, glyph=None, attrs='') -%}
+<label class="du-chip pick"{% if not text %} title="{{ attrs }}"{% endif %}><input type="radio" name="{{ name }}" value="{{ value }}" class="sr-only"{% if checked %} checked{% endif %}{% if text %} {{ attrs }}{% else %} aria-label="{{ attrs }}"{% endif %}>{% if glyph %}{{ icon(glyph, 'icon-sm') }}{% endif %}{{ text }}</label>
+{%- endmacro %}
+<form method="post" action="{{ url_for('ui.send') }}" enctype="multipart/form-data" class="send-form" data-send><input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
+  {% if request.path == '/' %}<input type="hidden" name="from" value="displays">{% endif %}
+  <fieldset>
+    <legend class="label">What</legend>
+    <div class="picks">
+      {{ pick('kind', 'notice', 'Notice', send.kind == 'notice') }}
+      {{ pick('kind', 'photo', 'Photo', send.kind == 'photo') }}
+      {% if send.content %}{{ pick('kind', 'content', 'Page', send.kind == 'content') }}{% endif %}
+      {{ pick('kind', 'link', 'Link', send.kind == 'link') }}
+    </div>
+  </fieldset>
+  <fieldset data-for="notice" {% if send.kind != 'notice' %}hidden disabled{% endif %}>
+    <label class="field"><span class="label">Notice</span><textarea name="text" rows="2" maxlength="600" placeholder="Tea is ready" required class="input">{{ send.text }}</textarea></label>
+    <p class="hint">The first line shows biggest.</p>
+    <div class="picks send-icons" role="radiogroup" aria-label="Icon">
+      {% for key, (name, glyph, _) in send.icons.items() %}{{ pick('icon', key, '', loop.first, glyph, name) }}{% endfor %}
+    </div>
+  </fieldset>
+  <fieldset data-for="photo" {% if send.kind != 'photo' %}hidden disabled{% endif %}>
+    <label class="field"><span class="label">Photo</span><input type="file" name="photo" accept="image/*" required class="file"></label>
+  </fieldset>
+  {% if send.content %}
+  <fieldset data-for="content" {% if send.kind != 'content' %}hidden disabled{% endif %}>
+    <label class="field"><span class="label">Page</span><select name="content_id" required class="input">{% for c in send.content %}<option value="{{ c.id }}">{{ c.name }}</option>{% endfor %}</select></label>
+  </fieldset>
+  {% endif %}
+  <fieldset data-for="link" {% if send.kind != 'link' %}hidden disabled{% endif %}>
+    <label class="field"><span class="label">Web address</span><input name="url" type="url" inputmode="url" value="{{ send.url }}" placeholder="https://…" required class="input"></label>
+  </fieldset>
+  <fieldset>
+    <legend class="label">Where</legend>
+    <div class="picks">
+      {% if displays | length > 1 %}{{ pick('display', 'all', 'All', not send.to) }}{% endif %}
+      {% for d in displays %}{{ pick('display', d.id, d.name ~ ('' if d.online else ' (offline)'), send.to == d.id or displays | length == 1, attrs=('data-kind="' ~ d.kind ~ '"') | safe) }}{% endfor %}
+    </div>
+  </fieldset>
+  <fieldset>
+    <legend class="label">For</legend>
+    <div class="picks">
+      {% for minutes, text in ((5, '5 min'), (15, '15 min'), (60, '1 hour'), (180, '3 hours')) %}{{ pick('minutes', minutes, text, minutes == 15) }}{% endfor %}
+    </div>
+  </fieldset>
+  <button class="btn btn-primary send-go">{{ icon('send', 'icon-sm') }}Send</button>
+</form>

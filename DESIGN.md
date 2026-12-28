@@ -11,7 +11,7 @@ This document records the decisions already made. Build to it. Where something i
 | Server | Ubuntu LXC on Proxmox, runs `vitalsigns-server` |
 | Client | Raspberry Pi 5 on Raspberry Pi OS desktop, runs `vitalsigns-agent` |
 | Displays | 2 × LG ultrawide in portrait, 1080 × 2560 each, side by side (left and right) |
-| Network | LAN and Tailscale only. Server sits behind a Zoraxy reverse proxy. Not exposed to the internet |
+| Network | LAN and Tailscale only. Server sits behind a Zoraxy reverse proxy. The signed-in admin UI is also public through a Cloudflare tunnel; screens, agents and the control API stay on the LAN (`auth.tunnel_allowed()`) |
 | Repo | `github.com/marctew/vital-signs` |
 
 Design for multiple Pis and any number of displays per Pi from the start, even though there is one Pi with two displays today.
@@ -198,7 +198,7 @@ Sections 1 to 8 are the original spec. This section records what was added after
 - **Scheduled screen power**: named schedules assigned to displays, a manual on/off override that holds until the next scheduled change, and a weekly timeline.
 - **Update triggered from the UI**: "Update all" runs `deploy/update.sh` on the server and every agent.
 - **Auth**: optional admin password (`python -m server set-password`) and a control API token.
-- **Home Assistant integration beyond plain REST**: not built.
+- **Home Assistant integration beyond plain REST**: built over MQTT discovery (`server/ha_mqtt.py`): each Pi and display is a device, and each display has a Notice to send words to.
 
 ### Not in the original spec
 
@@ -223,6 +223,7 @@ Added on 2026-11-17. Spec, with what changed while building it: `docs/specs/trmn
 - **The server decides what is current.** A Pi rotates its playlist and applies schedules itself, on its own clock. For e-ink the server does both, on the server's clock, because the device only asks "what now?" when it wakes.
 - **Screen power schedules mean wake hours** for an e-ink display.
 - **Adoption.** A new device is pending until Adopt is pressed, and gets nothing but a picture saying so. Its key is given out only while it is pending, or for a few minutes after Re-pair.
+- **Overrides can be words or a photo** (`server/messages.py`): the server keeps the message on the override and serves it at `/pages/on-screen/?m=<token>`, which is LAN only, unguessable, and gone when the override is. To a Pi it is one more local page, so agents needed no change.
 - **Overrides can name a content item**, for every kind of display. The item brings its zoom and CSS.
 - **A chart library.** The battery chart is the admin UI's first chart. Per `DESIGN-SPEC.md` 11 it is Apache ECharts with the shared theme; the pinned file is kept in `server/static/vendor/` (see `VERSIONS` there), since this app has no build step to fetch it.
 

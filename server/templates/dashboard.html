@@ -1,114 +1,68 @@
 {% extends "base.html" %}
 {% import "_display.html" as parts with context %}
+{% block title %}Displays · Vital Signs{% endblock %}
 {% block main %}
-<div class="row spread">
-  <h1>Displays</h1>
-  <form method="post" action="{{ url_for('ui.update_all') }}"
-        data-confirm="Pull the latest version on the server and every Pi? Devices with changes restart, and their screens reload."><input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
-    <span class="muted">Server version {{ server_sha }}</span>
-    <button title="Runs deploy/update.sh on the server and on every agent">Update all</button>
-  </form>
-</div>
+{{ page_header('Displays', summary) }}
 {% for p in pending %}
-<section class="card">
-  <div class="card-head">
-    <h2>New e-ink display {{ p.friendly_id }}</h2>
-    <span class="badge warn">not adopted</span>
-  </div>
-  <p class="muted">{{ p.model }}{% if p.size %} · {{ p.size }}{% endif %}. It shows "Adopt this display" with the same ID on its panel. Adopt it only if that is your device.</p>
+<div class="du-needs du-needs-quiet">{{ icon('monitor') }}
+  <div class="du-needs-text"><strong>New e-ink display {{ p.friendly_id }}</strong>
+    <div class="muted">{{ p.model }}{% if p.size %}, {{ p.size }}{% endif %}. Its panel shows the same ID. Adopt it only if it's yours.</div></div>
   <div class="row">
-    <form method="post" action="{{ url_for('ui.eink_adopt', device_id=p.id) }}"><input type="hidden" name="csrf_token" value="{{ csrf_token() }}"><button class="primary">Adopt</button></form>
-    <form method="post" action="{{ url_for('ui.eink_forget', device_id=p.id) }}"><input type="hidden" name="csrf_token" value="{{ csrf_token() }}"><button class="danger">Forget</button></form>
+    <form method="post" action="{{ url_for('ui.eink_adopt', device_id=p.id) }}"><input type="hidden" name="csrf_token" value="{{ csrf_token() }}"><button class="btn btn-primary btn-sm">Adopt</button></form>
+    <form method="post" action="{{ url_for('ui.eink_forget', device_id=p.id) }}"><input type="hidden" name="csrf_token" value="{{ csrf_token() }}"><button class="btn btn-ghost btn-sm">Forget</button></form>
   </div>
-</section>
+</div>
 {% endfor %}
-<details class="card add-clock">
-  <summary>Add a pixel clock</summary>
-  <p class="muted">An Ulanzi TC001 or another clock running AWTRIX 3. It must be on and on the network: the server checks it answers before adding it.</p>
-  <form method="post" action="{{ url_for('ui.awtrix_add') }}" class="stack"><input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
-    <div class="row">
-      <label>Name <input name="name" required maxlength="24" pattern="[a-z0-9][a-z0-9-]*" placeholder="desk" class="narrow"></label>
-      <label class="grow">Address <input name="host" required placeholder="192.168.4.150"></label>
-      <label>MQTT prefix <input name="mqtt_prefix" placeholder="awtrix_desk" class="narrow"></label>
-    </div>
-    <div class="row">
-      <label>Username <input name="username" autocomplete="off" class="narrow"></label>
-      <label>Password <input name="password" type="password" autocomplete="new-password" class="narrow"></label>
-    </div>
-    <p class="muted help">Username and password only if they are set on the clock's own web page. The MQTT prefix is the one on that page too; it will be used for the buttons later.</p>
-    <div class="row"><button class="primary">Add</button></div>
-  </form>
-</details>
+{% for n in needs %}
+<div class="du-needs{{ ' du-needs-' ~ n.tone if n.tone }}">{{ icon('info' if n.tone == 'quiet' else 'alert') }}
+  <div class="du-needs-text"><strong>{{ n.title }}</strong>{% if n.body %}<div class="muted">{{ n.body }}</div>{% endif %}</div>
+  <a class="btn btn-ghost btn-sm" href="{{ n.href }}">{{ n.action }}</a>
+</div>
+{% endfor %}
 {% if not displays %}
-  <p class="muted">No displays yet. A display appears here the first time its agent polls the server; an e-ink device appears above, to adopt, the first time it wakes.</p>
-{% endif %}
-<div class="cards">
-{% for d in displays %}
-  <section class="card" data-display="{{ d.id }}" data-power-override="{{ d.power_override or '' }}">
-    <div class="card-head">
-      <h2><a href="{{ url_for('ui.display', display_id=d.id) }}">{{ d.name }}</a></h2>
-      {{ parts.badges(d) }}
-    </div>
-    <p class="muted">{{ d.agent }} · {{ d.width }}×{{ d.height }} {{ d.orientation }}{% if d.kind == 'eink' %} · e-ink{% elif d.kind == 'awtrix' %} · pixel clock{% endif %}</p>
-    <a href="{{ url_for('ui.display', display_id=d.id) }}" title="Manage {{ d.name }}">{{ parts.screenshot(d) }}</a>
-    <p>Showing: <span class="js-current">—</span></p>
-    <ul class="errors js-errors"></ul>
-    <dl class="facts">
-      <dt>Playlist</dt>
-      <dd>{{ d.playlist.name if d.playlist else 'none' }}{% if d.playlist_rules %} <span class="muted">+ {{ d.playlist_rules | length }} by time</span>{% endif %}</dd>
-      {% if d.override %}
-      <dt>Override</dt>
-      <dd>{{ (d.override.remaining_s / 60) | round(1) }} min left</dd>
-      {% endif %}
-      <dt>{{ 'Wake hours' if d.kind == 'eink' else 'Screen' }}</dt>
-      <dd>{% if d.power_override %}forced {{ d.power_override }}{% else %}{% for s in d.power_schedules %}{{ s.name }}{{ ', ' if not loop.last }}{% else %}{{ 'always' if d.kind == 'eink' else 'always on' }}{% endfor %}{% endif %}</dd>
-    </dl>
-    {% if d.kind == 'eink' %}{{ parts.eink_facts(d) }}{% endif %}
-    {{ parts.quick_actions(d) }}
-    <p><a class="button" href="{{ url_for('ui.display', display_id=d.id) }}">Manage</a></p>
+{{ empty_state('No displays yet', 'A Pi appears here the first time its agent polls the server, and an e-ink device the first time it wakes. Add a pixel clock under Settings, Devices.', 'monitor') }}
+{% else %}
+<div class="du-cols-main">
+  <section class="card">
+    <div class="du-card-head"><h2 class="h2">Screens</h2><a class="btn btn-ghost btn-sm" href="{{ url_for('ui.devices') }}#add">{{ icon('plus', 'icon-sm') }}Add</a></div>
+    <ul class="du-rows">
+      {% for d in displays %}
+      <li class="du-row" data-display="{{ d.id }}">
+        <a class="screen-pic" href="{{ url_for('ui.display', display_id=d.id) }}" tabindex="-1" aria-hidden="true">{{ parts.screenshot(d) }}</a>
+        <div class="du-row-main">
+          <div class="screen-name"><a class="block du-row-title" href="{{ url_for('ui.display', display_id=d.id) }}">{{ d.name }}</a>
+            <span class="badge-danger js-offline" {% if d.online %}hidden{% endif %}>offline</span>
+            <span class="badge-warning js-screen" {% if d.screen_on is not sameas false %}hidden{% endif %}>screen off</span></div>
+          <div class="du-row-sub"><span class="js-current">{{ d | showing }}</span>{% if d.kind == 'eink' and d.eink.battery_percent is not none and not d.eink.mains %}, battery {{ d.eink.battery_percent }}%{% endif %}</div>
+          <ul class="screen-errors js-errors"></ul>
+        </div>
+        <div class="du-row-end">
+          <form method="post" action="{{ url_for('ui.clear_override', display_id=d.id) }}" class="js-stop" {% if not d.override %}hidden{% endif %}><input type="hidden" name="csrf_token" value="{{ csrf_token() }}"><button class="btn btn-ghost btn-sm" title="Go back to what it normally shows">Stop</button></form>
+          {% if d.kind == 'screen' and (d.playlist or d.playlist_rules) %}
+          <form method="post" action="{{ url_for('ui.command', display_id=d.id, type_='next') }}" class="js-next" {% if d.override %}hidden{% endif %}><input type="hidden" name="csrf_token" value="{{ csrf_token() }}"><button class="btn-icon" aria-label="Next on {{ d.name }}" title="Next">{{ icon('chevron-right') }}</button></form>
+          {% endif %}
+          <details class="menu-wrap row-menu" data-menu>
+            <summary class="btn-icon" aria-label="More for {{ d.name }}" title="More">{{ icon('more') }}</summary>
+            <div class="menu">
+              {{ parts.actions(d, 'menu-item') }}
+              <a class="menu-item" href="{{ url_for('ui.display', display_id=d.id) }}">{{ icon('settings', 'icon-sm') }}Set up</a>
+            </div>
+          </details>
+        </div>
+      </li>
+      {% endfor %}
+    </ul>
   </section>
-{% endfor %}
-</div>
-{% if agents %}
-<h2>Devices</h2>
-<div class="cards">
-{% for a in agents %}
-  <section class="card" data-agent="{{ a.id }}">
-    <div class="card-head">
-      <h2>{{ a.hostname }}</h2>
-      <span class="badge js-agent-online {{ 'ok' if a.online else 'bad' }}">{{ 'online' if a.online else 'offline' }}</span>
-      {% if a.version_drift %}<span class="badge warn" title="Agent {{ a.git_sha }}, server {{ server_sha }}">version drift</span>{% endif %}
-    </div>
-    <p class="muted">Displays: {{ a.displays | join(', ') or 'none' }} · {{ 'firmware' if a.kind in ('eink', 'awtrix') else 'agent' }} {{ a.git_sha }}</p>
-    <dl class="facts js-facts">
-      {% for f in a.facts %}<dt>{{ f.label }}</dt><dd {% if f.warn %}class="warn"{% endif %}>{{ f.value }}</dd>{% endfor %}
-    </dl>
-    {% if not a.facts %}<p class="muted">No health readings yet.</p>{% endif %}
-    <div class="row">
-      {% if a.kind == 'awtrix' %}
-      <form method="post" action="{{ url_for('ui.delete_agent', agent_id=a.id) }}"
-            data-confirm="Forget {{ a.hostname }}? Apps already on the clock stay there until it restarts."><input type="hidden" name="csrf_token" value="{{ csrf_token() }}"><button class="danger">Forget</button></form>
-      {% elif a.kind == 'eink' %}
-      {% if not a.online %}
-      <form method="post" action="{{ url_for('ui.delete_agent', agent_id=a.id) }}"
-            data-confirm="Forget {{ a.hostname }}? It shows up again as a new display the next time it wakes."><input type="hidden" name="csrf_token" value="{{ csrf_token() }}"><button class="danger">Forget</button></form>
-      {% endif %}
-      {% else %}
-      <form method="post" action="{{ url_for('ui.agent_command', agent_id=a.id, type_='restart_browser') }}"
-            data-confirm="Restart the browsers on {{ a.hostname }}? Its screens go blank for a few seconds."><input type="hidden" name="csrf_token" value="{{ csrf_token() }}"><button>Restart browsers</button></form>
-      <form method="post" action="{{ url_for('ui.agent_command', agent_id=a.id, type_='reboot') }}"
-            data-confirm="Reboot {{ a.hostname }}? Its screens go dark for up to a minute."><input type="hidden" name="csrf_token" value="{{ csrf_token() }}"><button>Reboot</button></form>
-      {% if not a.online %}
-      <form method="post" action="{{ url_for('ui.delete_agent', agent_id=a.id) }}"
-            data-confirm="Forget {{ a.hostname }} and all of its displays?"><input type="hidden" name="csrf_token" value="{{ csrf_token() }}"><button class="danger">Forget</button></form>
-      {% endif %}
-      {% endif %}
-    </div>
+  <section class="card card-pad stack">
+    <h2 class="h2">Send to a screen</h2>
+    {% include "_send_form.html" %}
   </section>
-{% endfor %}
 </div>
 {% endif %}
-<script>window.VS_DISPLAYS = {{ displays | tojson }};</script>
-<script src="{{ url_for('static', filename='displays.js') }}"></script>
-{% if displays | selectattr('kind', 'equalto', 'awtrix') | list %}<script src="{{ url_for('static', filename='awtrix.js') }}"></script>{% endif %}
+{% endblock %}
+{% block scripts %}
+<script type="application/json" id="displays">{{ displays | tojson }}</script>
+<script src="{{ url_for('static', filename='displays.js') }}" defer></script>
+<script src="{{ url_for('static', filename='send.js') }}" defer></script>
+{% if displays | selectattr('kind', 'equalto', 'awtrix') | list %}<script src="{{ url_for('static', filename='awtrix.js') }}" defer></script>{% endif %}
 {% endblock %}

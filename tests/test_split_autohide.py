@@ -6,8 +6,8 @@ def test_autohide_is_saved_per_pane_and_marked_on_the_page(server):
     server.post("/content/module/plex", name="Plex", opt_server="http://plex.lan:32400", opt_token="t")
     server.post("/content/module/clock", name="Clock")
     plex, clock = server.ids()["Plex"], server.ids()["Clock"]
-    editor = server.client.get("/content").text
-    assert f"var hideable = [{plex}];" in editor, "only modules that can report being empty are offered the option"
+    editor = server.client.get("/content?add=split").text
+    assert f'"hideable": [{plex}]' in editor, "only modules that can report being empty are offered the option"
 
     panes = [dict(pane(clock, 0, 0, 2, 1), autohide=0), dict(pane(plex, 0, 1, 2, 1), autohide=1)]
     form = {"name": "Wall", "grid": "2x4"}

@@ -1,6 +1,8 @@
 {#- The admin UI's shell, from Design Uniformity's templates/base.html: sidebar on desktop, top bar and
-    bottom nav on phones. Home category, so the teal accent. No Alpine: the phone's More menu is a <details>. -#}
+    bottom nav on phones. Home category, so the teal accent. No script in the page itself: the policy
+    (server/__init__.py) only runs what's in /static, plus the shared theme partials. -#}
 {% from "macros/icons.html" import icon %}
+{% from "macros/ui.html" import page_header, empty_state, banner %}
 {% set nav = [
   ('ui.dashboard', 'Displays', 'monitor', ['/', '/displays']),
   ('ui.send', 'Send', 'send', ['/send']),
@@ -19,38 +21,13 @@
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
   <meta name="csrf-token" content="{{ csrf_token() }}">
-  <script>
-    // APP-STANDARD 4: every POST, PUT, PATCH and DELETE this page makes to the app carries the session's CSRF
-    // token (auth.py checks it). Here in the head, so it's in place before any page script calls fetch().
-    (() => {
-      const token = document.querySelector('meta[name="csrf-token"]').content, plain = window.fetch.bind(window);
-      window.fetch = (input, init = {}) => {
-        const req = input instanceof Request ? input : null;
-        const method = (init.method || (req ? req.method : "GET")).toUpperCase();
-        if (method !== "GET" && method !== "HEAD" && new URL(req ? req.url : String(input), location.href).origin === location.origin) {
-          const headers = new Headers(init.headers || (req ? req.headers : undefined));
-          headers.set("X-CSRF-Token", token);
-          init = {...init, headers};
-        }
-        return plain(input, init);
-      };
-    })();
-  </script>
-  {% include "partials/theme_head.html" %}
+  <script src="{{ url_for('static', filename='csrf.js') }}"></script>
+  {% include "_head.html" %}
   <title>{% block title %}Vital Signs{% endblock %}</title>
-  <link rel="stylesheet" href="{{ url_for('static', filename='design/uniform.css') }}">
-  <link rel="stylesheet" href="{{ url_for('static', filename='design/accents.css') }}">
-  <link rel="stylesheet" href="{{ url_for('static', filename='vitalsigns.css') }}">
-  <link rel="icon" href="{{ url_for('static', filename='img/icon.svg') }}" type="image/svg+xml">
-  <link rel="icon" href="{{ url_for('static', filename='favicon.ico') }}" sizes="32x32">
-  {#- Home screen (Design Uniformity PWA-ICONS.md 2). theme-color comes from partials/theme_head.html. -#}
-  <link rel="apple-touch-icon" href="{{ url_for('static', filename='apple-touch-icon.png', v=app_version) }}">
-  <meta name="apple-mobile-web-app-title" content="Vital Signs">
-  <meta name="apple-mobile-web-app-capable" content="yes">
-  <meta name="apple-mobile-web-app-status-bar-style" content="black-translucent">
-  <link rel="manifest" href="{{ url_for('static', filename='manifest.json', v=app_version) }}">
   <script src="{{ url_for('static', filename='design/confirm.js') }}" defer></script>
   <script src="{{ url_for('static', filename='design/sidebar.js') }}" defer></script>
+  <script src="{{ url_for('static', filename='design/scroll-fade.js') }}" defer></script>
+  <script src="{{ url_for('static', filename='app.js') }}" type="module"></script>
 </head>
 <body>
 <div class="shell">
@@ -74,20 +51,20 @@
   </header>
 
   <main class="main">
-    {% for category, message in get_flashed_messages(with_categories=true) if category == 'error' %}
-      <div class="banner banner-danger flash error" role="alert">{{ icon('alert', 'icon') }}<div>{{ message }}</div></div>
+    {% set flashed = get_flashed_messages(with_categories=true) %}
+    {% for category, message in flashed if category == 'error' %}
+      <div class="banner banner-danger" role="alert">{{ icon('alert', 'icon') }}<div>{{ message }}</div></div>
     {% endfor %}
     {% block main %}{% endblock %}
   </main>
 
   {#- Phones: up to five entries; with more, the fifth is More, a menu of the rest (DESIGN-SPEC 6.2). -#}
-  {% set fits = nav | length <= 5 %}
+  {% set rest = nav[4:] %}
   <nav class="bottom-nav">
-    {% for ep, label, glyph, eps in (nav if fits else nav[:4]) %}
+    {% for ep, label, glyph, eps in nav[:4] %}
     <a href="{{ url_for(ep) }}" class="{{ on(eps) }}">{{ icon(glyph, 'icon h-5 w-5') }}{{ label }}</a>
     {% endfor %}
-    {% if not fits %}{% set rest = nav[4:] %}
-    <details class="menu-wrap nav-more">
+    <details class="menu-wrap nav-more" data-menu>
       <summary class="{% for ep, label, glyph, eps in rest %}{{ on(eps) }}{% endfor %}">{{ icon('more', 'icon h-5 w-5') }}More</summary>
       <div class="menu">
         {% for ep, label, glyph, eps in rest %}
@@ -95,30 +72,10 @@
         {% endfor %}
       </div>
     </details>
-    {% endif %}
   </nav>
 </div>
-<div id="toasts" class="toasts">
-  {% for category, message in get_flashed_messages(with_categories=true) if category != 'error' %}
-  <div class="toast flash {{ category }}" role="status">{{ message }}</div>
-  {% endfor %}
-</div>
-<script>
-  document.querySelectorAll("#toasts .toast").forEach(function (el) {
-    setTimeout(function () { el.style.opacity = "0"; setTimeout(function () { el.remove(); }, 300); }, 4500);
-  });
-</script>
-{% if not fits %}
-<script>
-  // More closes on a tap outside it, or Escape.
-  (() => {
-    const more = document.querySelector(".nav-more");
-    if (!more) return;
-    document.addEventListener("click", (e) => { if (more.open && !more.contains(e.target)) more.open = false; });
-    document.addEventListener("keydown", (e) => { if (e.key === "Escape") more.open = false; });
-  })();
-</script>
-{% endif %}
+<div id="toasts" class="toasts"></div>
+<script type="application/json" id="flashes">{{ flashed | rejectattr(0, 'equalto', 'error') | map(attribute=1) | list | tojson }}</script>
 {% block scripts %}{% endblock %}
 </body>
 </html>

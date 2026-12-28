@@ -56,13 +56,17 @@
     list.splice(i + by, 0, item);
     render();
   }
+  function labelled(text, control, wide) {
+    return el('label', { className: 'field' + (wide ? ' grow' : '') }, [el('span', { className: 'label', text: text }), control]);
+  }
   // A labelled input bound to obj[key]. `wide` lets it take the rest of the row.
   function input(labelText, obj, key, attrs, wide) {
     var inp = el('input', attrs || {});
     inp.dataset.key = key;
     inp.value = text(obj[key]);
     inp.addEventListener('input', function () { obj[key] = inp.value; });
-    return { label: el('label', { className: wide ? 'grow' : '' }, [document.createTextNode(labelText), inp]), input: inp };
+    inp.className = 'input';
+    return { label: labelled(labelText, inp, wide), input: inp };
   }
 
   function tileRow(page, tile, i) {
@@ -78,7 +82,7 @@
     entity.input.addEventListener('input', hints);
     hints();
 
-    var show = el('select', {}, [['value', 'Number'], ['gauge', 'Gauge'], ['bar', 'Bar']].map(function (c) {
+    var show = el('select', { className: 'input' }, [['value', 'Number'], ['gauge', 'Gauge'], ['bar', 'Bar']].map(function (c) {
       var o = el('option', { value: c[0], text: c[1] });
       o.selected = (tile.display || 'value') === c[0];
       return o;
@@ -95,9 +99,9 @@
 
     var tiles = page.tiles;
     return el('div', { className: 'ha-tile' }, [
-      el('div', { className: 'row ha-tile-main' }, [
+      el('div', { className: 'line ha-tile-main' }, [
         entity.label,
-        el('label', {}, [document.createTextNode('Show as'), show]),
+        labelled('Show as', show),
         el('div', { className: 'ha-buttons' }, [
           iconButton('chevron-up', 'Move up', function () { move(tiles, i, -1); }, i === 0),
           iconButton('chevron-down', 'Move down', function () { move(tiles, i, 1); }, i === tiles.length - 1),
@@ -116,7 +120,7 @@
 
   function pageCard(page, i) {
     var title = input('Page title', page, 'title', { placeholder: 'Page ' + (i + 1) }, true);
-    var add = el('button', { type: 'button' }, [icon('plus'), document.createTextNode('Add a reading')]);
+    var add = el('button', { type: 'button', className: 'btn btn-ghost btn-sm' }, [icon('plus'), document.createTextNode('Add a reading')]);
     add.disabled = page.tiles.length >= MAX_TILES;
     add.addEventListener('click', function () { page.tiles.push(newTile()); render(); focusLast(i); });
     var remove = iconButton('trash', 'Remove this page', function () {
@@ -124,8 +128,8 @@
         ? window.duConfirm(remove, 'Remove this page and its readings?', 'Remove page') : Promise.resolve(true);
       go.then(function (yes) { if (yes) { pages.splice(i, 1); if (!pages.length) pages.push(newPage()); render(); } });
     });
-    return el('div', { className: 'card ha-page', 'data-page': i }, [
-      el('div', { className: 'row ha-page-head' }, [
+    return el('div', { className: 'card card-pad ha-page', 'data-page': i }, [
+      el('div', { className: 'line ha-page-head' }, [
         title.label,
         el('div', { className: 'ha-buttons' }, [
           iconButton('chevron-up', 'Move page up', function () { move(pages, i, -1); }, i === 0),
@@ -146,7 +150,7 @@
   function render() {
     box.textContent = '';
     pages.forEach(function (p, i) { if (!Array.isArray(p.tiles)) p.tiles = []; box.appendChild(pageCard(p, i)); });
-    var add = el('button', { type: 'button' }, [icon('plus'), document.createTextNode('Add a page')]);
+    var add = el('button', { type: 'button', className: 'btn btn-ghost btn-sm' }, [icon('plus'), document.createTextNode('Add a page')]);
     add.disabled = pages.length >= MAX_PAGES;
     add.addEventListener('click', function () {
       pages.push(newPage());
@@ -155,7 +159,7 @@
       focusLast(pages.length - 1);
     });
     box.appendChild(el('div', { className: 'row' }, [add]));
-    box.appendChild(el('p', { className: 'muted help', text:
+    box.appendChild(el('p', { className: 'hint', text:
       'Amber from and Red from colour a reading once it reaches them. Make Red lower than Amber when low is bad, ' +
       'such as a battery. Attribute shows one of the entity\'s attributes instead of its state, for example a ' +
       'thermostat\'s current_temperature.' }));

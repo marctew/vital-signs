@@ -7,11 +7,8 @@
   {% include "partials/sso_button.html" %}
   <form method="post" action="{{ url_for('auth.login') }}" class="stack"><input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
     <input type="hidden" name="next" value="{{ next }}">
-    <div class="field">
-      <label class="label" for="f-password">Password</label>
-      <input id="f-password" class="input" type="password" name="password" autocomplete="current-password" autofocus required>
-    </div>
-    <button class="{{ 'btn-ghost' if sso_enabled is defined and sso_enabled() else 'primary' }}">Sign in</button>
+    <label class="field"><span class="label">Password</span><input type="password" name="password" autocomplete="current-password" autofocus required class="input"></label>
+    <button class="btn {{ 'btn-ghost' if sso_enabled is defined and sso_enabled() else 'btn-primary' }}">Sign in</button>
   </form>
 </div>
 {% endblock %}

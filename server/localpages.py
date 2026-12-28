@@ -12,6 +12,7 @@ from flask import Blueprint, abort, current_app, redirect, send_from_directory
 
 from shared.protocol import REPO_ROOT
 
+from . import messages
 from .services import ServiceError
 
 bp = Blueprint("localpages", __name__)
@@ -106,6 +107,8 @@ def _safe_members(zf, max_bytes):
 def save_upload(name, filename, data):
     """Store an uploaded .zip or .html as the page `name`, replacing an earlier upload."""
     name = clean_name(name)
+    if name == messages.PAGE:
+        raise ServiceError(f"'{name}' is where notices and photos show, so choose another name")
     if (REPO_PAGES / name).exists():
         raise ServiceError(f"'{name}' is a repo page and cannot be replaced by an upload")
     max_bytes = current_app.config["VS"]["max_upload_mb"] * 1024 * 1024

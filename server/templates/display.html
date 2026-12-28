@@ -3,80 +3,72 @@
 {% from "_timeline.html" import timeline with context %}
 {% block title %}{{ d.name }} · Vital Signs{% endblock %}
 {% block main %}
-<p><a href="{{ url_for('ui.dashboard') }}">← All displays</a></p>
-<div data-display="{{ d.id }}" data-power-override="{{ d.power_override or '' }}">
-  <div class="card-head">
-    <h1>{{ d.name }}</h1>
-    {{ parts.badges(d) }}
-  </div>
-  {% if d.kind == 'awtrix' %}
-  <p class="muted">{{ d.agent }} · pixel clock · {{ d.width }}×{{ d.height }} · {{ d.awtrix.host }}{% if d.awtrix.firmware %} · AWTRIX {{ d.awtrix.firmware }}{% endif %}</p>
-  {% elif d.kind == 'eink' %}
-  <p class="muted">{{ d.agent }} · {{ d.eink.model_name }} · {{ d.width }}×{{ d.height }} {{ d.orientation }} · firmware {{ d.eink.firmware or 'unknown' }} · ID {{ d.eink.friendly_id }}</p>
-  {% else %}
-  <p class="muted">{{ d.agent }} · {{ d.connector }} · {{ d.width }}×{{ d.height }} {{ d.orientation }} · agent {{ d.agent_sha }}</p>
-  {% endif %}
-
-  <div class="display-layout">
-    <div class="display-preview">
-      {{ parts.screenshot(d) }}
-      <p>Showing: <span class="js-current">—</span></p>
-      <ul class="errors js-errors"></ul>
-      {% if d.kind == 'awtrix' %}
-      <dl class="facts">
-        {% for f in d.awtrix.readings %}<dt>{{ f.label }}</dt><dd {% if f.warn %}class="warn"{% endif %}>{{ f.value }}</dd>{% endfor %}
-      </dl>
-      <p class="muted">The picture is read from the clock about once a second while this page is open. "Showing" is the app the clock says is on its matrix.</p>
-      {% endif %}
-      {% if d.kind == 'eink' %}
-      {{ parts.eink_facts(d) }}
-      <p class="muted">The picture is the one last sent to the panel. An e-ink display only changes when it wakes, so anything you set here appears at its next check-in.</p>
-      {% if d.eink.renderer.startswith('Renderer unavailable') %}<p class="flash error">{{ d.eink.renderer }}</p>{% endif %}
-      {% endif %}
+<p class="back"><a class="link" href="{{ url_for('ui.dashboard') }}">{{ icon('chevron-left', 'icon-sm') }}Displays</a></p>
+<div data-display="{{ d.id }}">
+  <div class="page-header">
+    <div>
+      <div class="screen-name"><h1 class="h1">{{ d.name }}</h1>{{ parts.badges(d) }}
+        {% if d.version_drift %}<a class="badge-warning" href="{{ url_for('ui.devices') }}" title="Agent {{ d.agent_sha }} (protocol {{ d.agent_protocol }}), server {{ d.server_sha }}">needs updating</a>{% endif %}</div>
+      {% if d.kind == 'awtrix' %}<p>{{ d.agent }} · pixel clock · {{ d.width }}×{{ d.height }} · {{ d.awtrix.host }}{% if d.awtrix.firmware %} · AWTRIX {{ d.awtrix.firmware }}{% endif %}</p>
+      {% elif d.kind == 'eink' %}<p>{{ d.agent }} · {{ d.eink.model_name }} · {{ d.width }}×{{ d.height }} {{ d.orientation }} · firmware {{ d.eink.firmware or 'unknown' }} · ID {{ d.eink.friendly_id }}</p>
+      {% else %}<p>{{ d.agent }} · {{ d.connector }} · {{ d.width }}×{{ d.height }} {{ d.orientation }} · agent {{ d.agent_sha }}</p>{% endif %}
     </div>
-
-    <div class="display-settings">
-      {{ parts.quick_actions(d) }}
-      {% if d.power_override %}
-      <p>Screen forced <strong>{{ d.power_override }}</strong> until the next scheduled change{% if not d.power_schedules %} (none scheduled, so until you resume){% endif %}.</p>
+    <div class="row">{{ parts.actions(d, 'btn btn-ghost btn-sm') }}</div>
+  </div>
+  <div class="display-layout">
+    <section class="card card-pad stack display-preview">
+      {{ parts.screenshot(d) }}
+      <p>Showing: <strong class="js-current">{{ d | showing }}</strong></p>
+      <ul class="screen-errors js-errors"></ul>
+      <p class="muted js-forced" {% if not d.power_override %}hidden{% endif %}>{{ 'The matrix' if d.kind == 'awtrix' else 'The screen' }} is held <span class="js-forced-state">{{ d.power_override or '' }}</span> until the next scheduled change{% if not d.power_schedules %} (none scheduled, so until you resume){% endif %}.</p>
+      {% if d.kind == 'awtrix' %}
+      <dl class="du-kv">{% for f in d.awtrix.readings %}<dt>{{ f.label }}</dt><dd {% if f.warn %}class="text-warning"{% endif %}>{{ f.value }}</dd>{% endfor %}</dl>
+      <p class="small muted">Read from the clock about once a second while this page is open.</p>
+      {% elif d.kind == 'eink' %}
+      {{ parts.eink_facts(d) }}
+      <p class="small muted">This is the picture last sent to the panel. It only changes when it wakes, so what you set here appears at its next check-in.</p>
+      {% if d.eink.renderer.startswith('Renderer unavailable') %}<div class="banner banner-danger" role="alert">{{ icon('alert') }}<div>{{ d.eink.renderer }}</div></div>{% endif %}
       {% endif %}
-
-      <h2>Content</h2>
-      <form method="post" action="{{ url_for('ui.assign', display_id=d.id) }}" class="row"><input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
-        <label>Playlist
-          <select name="playlist_id">
-            <option value="">— none —</option>
+    </section>
+    <div class="du-stack">
+      <section class="card card-pad stack">
+      <h2 class="h2">What it shows</h2>
+      <form method="post" action="{{ url_for('ui.assign', display_id=d.id) }}" class="line"><input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
+        <label class="field"><span class="label">Playlist</span><select name="playlist_id" class="input">
+            <option value="">None</option>
             {% for p in playlists %}
             <option value="{{ p.id }}" {% if d.playlist and d.playlist.id == p.id %}selected{% endif %}>{{ p.name }}</option>
             {% endfor %}
           </select>
         </label>
-        <button class="primary">Assign</button>
+        <button class="btn btn-primary">Assign</button>
       </form>
 
       <datalist id="content-urls">
         {% for c in content %}<option value="{{ c.url }}">{{ c.name }}</option>{% endfor %}
       </datalist>
       {% if d.override %}
-      <form method="post" action="{{ url_for('ui.clear_override', display_id=d.id) }}" class="row"><input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
-        <span>Override: {% if d.override.content %}<strong>{{ d.override.content }}</strong>{% else %}<code>{{ d.override.url }}</code>{% endif %} ({{ (d.override.remaining_s / 60) | round(1) }} min left)</span>
-        <button>Clear override</button>
+      <form method="post" action="{{ url_for('ui.clear_override', display_id=d.id) }}" class="line"><input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
+        <span class="grow">Sent to it now: <strong>{{ d.override.name }}</strong>, {{ [(d.override.remaining_s / 60) | round(0) | int, 1] | max }} min left</span>
+        <button class="btn btn-ghost">Stop</button>
       </form>
       {% else %}
-      <form method="post" action="{{ url_for('ui.push_override', display_id=d.id) }}" class="row"><input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
-        <label>Show this for a while instead
-          <select name="content_id">
+      <form method="post" action="{{ url_for('ui.push_override', display_id=d.id) }}" class="line"><input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
+        <label class="field"><span class="label">Show this for a while instead</span><select name="content_id" class="input">
             {% if d.kind != 'awtrix' %}<option value="">an address…</option>{% endif %}
             {% for c in content %}<option value="{{ c.id }}">{{ c.name }}</option>{% endfor %}
           </select>
         </label>
-        {% if d.kind != 'awtrix' %}<label class="grow">Address <input name="url" list="content-urls" placeholder="https://… (when no content item is chosen)"></label>{% endif %}
-        <label>Minutes <input name="minutes" type="number" min="1" max="1440" value="{{ 10 if d.kind == 'eink' else 5 }}" class="narrow"></label>
-        <button class="primary">Push</button>
+        {% if d.kind != 'awtrix' %}<label class="field grow"><span class="label">Address</span><input name="url" list="content-urls" placeholder="https://…" class="input"></label>{% endif %}
+        <label class="field"><span class="label">Minutes</span><input name="minutes" type="number" min="1" max="1440" value="{{ 10 if d.kind == 'eink' else 5 }}" class="input narrow"></label>
+        <button class="btn btn-primary">Show it</button>
       </form>
       {% endif %}
 
-      <h2>Playlists by time</h2>
+      <p class="small muted">For a notice{{ ' or a photo' if d.kind != 'awtrix' }}, use <a class="link" href="{{ url_for('ui.send', to=d.id) }}">Send</a>.</p>
+      </section>
+      <section class="card card-pad stack">
+      <h2 class="h2">Playlists by time</h2>
       <p class="muted">While a schedule is active the display shows that playlist; the rest of the time it shows the playlist above. If two overlap, the one added first wins.</p>
       {% if d.playlist_rules %}
       {% set periods = [] %}
@@ -84,29 +76,29 @@
       {{ timeline(week_segments(periods)) }}
       {% endif %}
       {% for r in d.playlist_rules %}
-      <form method="post" action="{{ url_for('ui.playlist_rule_delete', display_id=d.id, rule_id=r.id) }}" class="row"><input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
+      <form method="post" action="{{ url_for('ui.playlist_rule_delete', display_id=d.id, rule_id=r.id) }}" class="line"><input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
         <span><strong>{{ r.playlist }}</strong> during {{ r.schedule }} <span class="muted">{{ r.on }} to {{ r.off }}, {% for n in r.days %}{{ day_names[n] }}{{ ' ' if not loop.last }}{% endfor %}</span></span>
-        <button class="danger">Remove</button>
+        <button class="btn btn-ghost text-danger">Remove</button>
       </form>
       {% endfor %}
       {% if schedules and playlists %}
-      <form method="post" action="{{ url_for('ui.playlist_rule_add', display_id=d.id) }}" class="row"><input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
-        <label>Show
-          <select name="playlist_id">{% for p in playlists %}<option value="{{ p.id }}">{{ p.name }}</option>{% endfor %}</select>
+      <form method="post" action="{{ url_for('ui.playlist_rule_add', display_id=d.id) }}" class="line"><input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
+        <label class="field"><span class="label">Show</span><select name="playlist_id" class="input">{% for p in playlists %}<option value="{{ p.id }}">{{ p.name }}</option>{% endfor %}</select>
         </label>
-        <label>during
-          <select name="schedule_id">{% for s in schedules %}<option value="{{ s.id }}">{{ s.name }} ({{ s.on }} to {{ s.off }})</option>{% endfor %}</select>
+        <label class="field"><span class="label">during</span><select name="schedule_id" class="input">{% for s in schedules %}<option value="{{ s.id }}">{{ s.name }} ({{ s.on }} to {{ s.off }})</option>{% endfor %}</select>
         </label>
-        <button class="primary">Add</button>
+        <button class="btn btn-primary">Add</button>
       </form>
       {% else %}
-      <p class="muted">Needs at least one playlist and one <a href="{{ url_for('ui.schedules') }}">schedule</a>.</p>
+      <p class="muted">Needs at least one playlist and one <a class="link" href="{{ url_for('ui.schedules') }}">schedule</a>.</p>
       {% endif %}
 
-      <h2>{{ 'Wake hours' if d.kind == 'eink' else 'Screen power' }}</h2>
+      </section>
+      <section class="card card-pad stack">
+      <h2 class="h2">{{ 'Wake hours' if d.kind == 'eink' else 'Screen power' }}</h2>
       {{ timeline(week_segments(d.power_schedules)) }}
       {% if schedules %}
-      <form method="post" action="{{ url_for('ui.power_schedules', display_id=d.id) }}"><input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
+      <form method="post" action="{{ url_for('ui.power_schedules', display_id=d.id) }}" class="stack"><input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
         {% if d.kind == 'eink' %}
         <p class="muted">The device wakes to check for a new picture during any ticked schedule, and round the clock if none are ticked. Outside them the panel keeps its last picture and the battery is left alone. An override still gets through.</p>
         {% elif d.kind == 'awtrix' %}
@@ -117,150 +109,157 @@
         {% set assigned = d.power_schedules | map(attribute='id') | list %}
         {% for s in schedules %}
         <label class="check"><input type="checkbox" name="schedule_ids" value="{{ s.id }}" {% if s.id in assigned %}checked{% endif %}>
-          {{ s.name }} <span class="muted">{{ s.on }} to {{ s.off }}, {% for n in s.days %}{{ day_names[n] }}{{ ' ' if not loop.last }}{% endfor %}</span></label>
+          <span>{{ s.name }} <span class="muted">{{ s.on }} to {{ s.off }}, {% for n in s.days %}{{ day_names[n] }}{{ ' ' if not loop.last }}{% endfor %}</span></span></label>
         {% endfor %}
-        <div class="row"><button class="primary">Save</button> <a href="{{ url_for('ui.schedules') }}">Edit schedules</a></div>
+        <div class="row"><button class="btn btn-primary">Save</button> <a class="link" href="{{ url_for('ui.schedules') }}">Edit schedules</a></div>
       </form>
       {% else %}
-      <p class="muted">No schedules yet. <a href="{{ url_for('ui.schedules') }}">Create one</a> to {{ 'stop this device waking overnight' if d.kind == 'eink' else 'turn this screen off at set times' }}.</p>
+      <p class="muted">No schedules yet. <a class="link" href="{{ url_for('ui.schedules') }}">Create one</a> to {{ 'stop this device waking overnight' if d.kind == 'eink' else 'turn this screen off at set times' }}.</p>
       {% endif %}
       {% if displays | length > 1 %}
-      <form method="post" action="{{ url_for('ui.power_schedules_copy', display_id=d.id) }}" class="row"><input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
-        <label>Copy all schedules from
-          <select name="from_id">
+      <form method="post" action="{{ url_for('ui.power_schedules_copy', display_id=d.id) }}" class="line"><input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
+        <label class="field"><span class="label">Copy all schedules from</span><select name="from_id" class="input">
             {% for other in displays if other.id != d.id %}
             <option value="{{ other.id }}">{{ other.name }}{% if other.agent != d.agent %} ({{ other.agent }}){% endif %}</option>
             {% endfor %}
           </select>
         </label>
-        <button>Copy</button>
+        <button class="btn btn-ghost">Copy</button>
       </form>
       {% endif %}
 
       {% if d.kind == 'eink' %}
-      <h2>E-ink</h2>
-      <form method="post" action="{{ url_for('ui.eink_settings', display_id=d.id) }}" class="stack"><input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
-        <label>Name <input name="name" value="{{ d.name }}" required maxlength="40"></label>
+      </section>
+      <section class="card card-pad stack">
+      <h2 class="h2">E-ink</h2>
+      <form method="post" action="{{ url_for('ui.eink_settings', display_id=d.id) }}" class="stack form"><input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
+        <label class="field"><span class="label">Name</span><input name="name" value="{{ d.name }}" required maxlength="40" class="input"></label>
         <label class="check"><input type="checkbox" name="mains" {% if d.eink.mains %}checked{% endif %}> On mains power (it may wake as often as once a minute, and battery readings are ignored)</label>
-        <label>Shortest sleep (minutes) <input name="min_minutes" type="number" min="1" max="720" step="1" value="{{ (d.eink.min_interval_s / 60) | round | int }}" class="narrow"></label>
-        <p class="muted help">How soon a change here, such as an override, can reach the panel. Shorter uses more battery. Playlist items stay up at least this long.</p>
-        <label>Longest sleep (minutes) <input name="max_minutes" type="number" min="1" max="1440" step="1" value="{{ (d.eink.max_interval_s / 60) | round | int }}" class="narrow"></label>
-        <p class="muted help">It always checks in at least this often, which is also how often a page with no refresh time of its own is drawn again.</p>
-        <label>Redraw at least every (minutes) <input name="heartbeat_minutes" type="number" min="5" max="1440" step="1" value="{{ (d.eink.heartbeat_s / 60) | round | int }}" class="narrow"></label>
-        <p class="muted help">When nothing on the page has changed the panel is left alone. After this long it is redrawn anyway, so the "Checked" time along the bottom keeps moving.</p>
+        <label class="field"><span class="label">Shortest sleep (minutes)</span><input name="min_minutes" type="number" min="1" max="720" step="1" value="{{ (d.eink.min_interval_s / 60) | round | int }}" class="input narrow"></label>
+        <p class="hint">How soon a change here, such as an override, can reach the panel. Shorter uses more battery. Playlist items stay up at least this long.</p>
+        <label class="field"><span class="label">Longest sleep (minutes)</span><input name="max_minutes" type="number" min="1" max="1440" step="1" value="{{ (d.eink.max_interval_s / 60) | round | int }}" class="input narrow"></label>
+        <p class="hint">It always checks in at least this often, which is also how often a page with no refresh time of its own is drawn again.</p>
+        <label class="field"><span class="label">Redraw at least every (minutes)</span><input name="heartbeat_minutes" type="number" min="5" max="1440" step="1" value="{{ (d.eink.heartbeat_s / 60) | round | int }}" class="input narrow"></label>
+        <p class="hint">When nothing on the page has changed the panel is left alone. After this long it is redrawn anyway, so the "Checked" time along the bottom keeps moving.</p>
         <label class="check"><input type="checkbox" name="footer" {% if d.eink.footer %}checked{% endif %}> Show the strip along the bottom (when the data was checked, battery and Wi-Fi)</label>
-        <label>Smallest text (pixels, 0 for no limit) <input name="min_text_px" type="number" min="0" max="40" step="1" value="{{ d.eink.min_text_px }}" class="narrow"></label>
-        <p class="muted help">Pages are laid out for big screens, so in a small space their text can come out too small to read on the panel. Nothing is drawn smaller than this. Raise it if small print breaks up; around 14 suits this kind of panel.</p>
-        <fieldset class="cameras">
+        <label class="field"><span class="label">Smallest text (pixels, 0 for no limit)</span><input name="min_text_px" type="number" min="0" max="40" step="1" value="{{ d.eink.min_text_px }}" class="input narrow"></label>
+        <p class="hint">Pages are laid out for big screens, so in a small space their text can come out too small to read on the panel. Nothing is drawn smaller than this. Raise it if small print breaks up; around 14 suits this kind of panel.</p>
+        <fieldset class="group">
           <legend>Hidden behind the frame (pixels)</legend>
-          <div class="row">
-            <label>Top <input name="inset_top" type="number" min="0" max="120" step="1" value="{{ d.eink.insets.top }}" class="narrow"></label>
-            <label>Right <input name="inset_right" type="number" min="0" max="120" step="1" value="{{ d.eink.insets.right }}" class="narrow"></label>
-            <label>Bottom <input name="inset_bottom" type="number" min="0" max="120" step="1" value="{{ d.eink.insets.bottom }}" class="narrow"></label>
-            <label>Left <input name="inset_left" type="number" min="0" max="120" step="1" value="{{ d.eink.insets.left }}" class="narrow"></label>
+          <div class="line">
+            <label class="field"><span class="label">Top</span><input name="inset_top" type="number" min="0" max="120" step="1" value="{{ d.eink.insets.top }}" class="input narrow"></label>
+            <label class="field"><span class="label">Right</span><input name="inset_right" type="number" min="0" max="120" step="1" value="{{ d.eink.insets.right }}" class="input narrow"></label>
+            <label class="field"><span class="label">Bottom</span><input name="inset_bottom" type="number" min="0" max="120" step="1" value="{{ d.eink.insets.bottom }}" class="input narrow"></label>
+            <label class="field"><span class="label">Left</span><input name="inset_left" type="number" min="0" max="120" step="1" value="{{ d.eink.insets.left }}" class="input narrow"></label>
           </div>
-          <p class="muted help">Everything, including the strip along the bottom, is drawn inside these margins and the covered edge is left white. This panel is {{ d.width }} × {{ d.height }} pixels; on the 7.5" TRMNL a millimetre is about 5 pixels.</p>
+          <p class="hint">Everything, including the strip along the bottom, is drawn inside these margins and the covered edge is left white. This panel is {{ d.width }} × {{ d.height }} pixels; on the 7.5" TRMNL a millimetre is about 5 pixels.</p>
         </fieldset>
-        <div class="row"><button class="primary">Save</button></div>
+        <div class="row"><button class="btn btn-primary">Save</button></div>
       </form>
-      <form method="post" action="{{ url_for('ui.eink_pair', display_id=d.id) }}" class="row"><input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
+      <form method="post" action="{{ url_for('ui.eink_pair', display_id=d.id) }}" class="line"><input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
         <span class="muted">{% if d.eink.pairing %}Re-pairing is open for a few minutes.{% else %}If the device was reset and shows "not registered":{% endif %}</span>
-        <button>Re-pair</button>
+        <button class="btn btn-ghost">Re-pair</button>
       </form>
       {% if device_logs %}
-      <h2>Device log</h2>
-      <ul class="errors">
-        {% for entry in device_logs %}<li><span class="muted">{{ entry.at | clock }}</span> {{ entry.text }}</li>{% endfor %}
+      </section>
+      <section class="card card-pad stack">
+      <h2 class="h2">Device log</h2>
+      <ul class="du-timeline">
+        {% for entry in device_logs %}<li><time>{{ entry.at | clock }}</time><span>{{ entry.text }}</span></li>{% endfor %}
       </ul>
       {% endif %}
       {% elif d.kind == 'awtrix' %}
-      <h2>Pixel clock</h2>
+      </section>
+      <section class="card card-pad stack">
+      <h2 class="h2">Pixel clock</h2>
       <p class="muted">Each playlist item that has a pixel-clock view becomes an app in the clock's own rotation, in playlist order, after its Time app; an item's time on the playlist is shared between its pages. Web pages and modules without a view are listed above in red and skipped. An override shows as a held notification.</p>
-      <form method="post" action="{{ url_for('ui.awtrix_settings', display_id=d.id) }}" class="stack"><input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
-        <label>Name <input name="name" value="{{ d.agent | replace('awtrix-', '', 1) }}" required maxlength="24" pattern="[a-z0-9][a-z0-9-]*"></label>
-        <label>Address <input name="host" value="{{ d.awtrix.host }}" required></label>
-        <label>MQTT prefix <input name="mqtt_prefix" value="{{ d.awtrix.mqtt_prefix }}" placeholder="awtrix_desk"></label>
-        <label>Username <input name="username" value="{{ d.awtrix.username }}" autocomplete="off"></label>
-        <label>Password <input name="password" type="password" autocomplete="new-password" placeholder="{{ 'unchanged' if d.awtrix.has_password else '' }}"></label>
+      <form method="post" action="{{ url_for('ui.awtrix_settings', display_id=d.id) }}" class="stack form"><input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
+        <label class="field"><span class="label">Name</span><input name="name" value="{{ d.agent | replace('awtrix-', '', 1) }}" required maxlength="24" pattern="[a-z0-9][a-z0-9-]*" class="input"></label>
+        <label class="field"><span class="label">Address</span><input name="host" value="{{ d.awtrix.host }}" required class="input"></label>
+        <label class="field"><span class="label">MQTT prefix</span><input name="mqtt_prefix" value="{{ d.awtrix.mqtt_prefix }}" placeholder="awtrix_desk" class="input"></label>
+        <label class="field"><span class="label">Username</span><input name="username" value="{{ d.awtrix.username }}" autocomplete="off" class="input"></label>
+        <label class="field"><span class="label">Password</span><input name="password" type="password" autocomplete="new-password" placeholder="{{ 'unchanged' if d.awtrix.has_password else '' }}" class="input"></label>
         {% if d.awtrix.has_password %}<label class="check"><input type="checkbox" name="clear_password"> No password</label>{% endif %}
-        <fieldset class="cameras">
+        <fieldset class="group">
           <legend>Brightness</legend>
-          <label>While its screen schedules are on
-            <select name="brightness_mode">
+          <label class="field"><span class="label">While its screen schedules are on</span><select name="brightness_mode" class="input">
               <option value="" {% if not d.awtrix.brightness_mode %}selected{% endif %}>As set on the clock</option>
               <option value="auto" {% if d.awtrix.brightness_mode == 'auto' %}selected{% endif %}>Automatic, from its light sensor</option>
               <option value="fixed" {% if d.awtrix.brightness_mode == 'fixed' %}selected{% endif %}>A set level</option>
             </select>
           </label>
-          <label>Level (%) <input name="brightness" type="number" min="1" max="100" value="{{ d.awtrix.brightness }}" class="narrow"></label>
-          <label>Outside its screen schedules
-            <select name="night_mode">
+          <label class="field"><span class="label">Level (%)</span><input name="brightness" type="number" min="1" max="100" value="{{ d.awtrix.brightness }}" class="input narrow"></label>
+          <label class="field"><span class="label">Outside its screen schedules</span><select name="night_mode" class="input">
               <option value="off" {% if d.awtrix.night_mode != 'dim' %}selected{% endif %}>Turn the matrix off</option>
               <option value="dim" {% if d.awtrix.night_mode == 'dim' %}selected{% endif %}>Dim it and keep showing</option>
             </select>
           </label>
-          <label>Night level (%) <input name="night_brightness" type="number" min="1" max="100" value="{{ d.awtrix.night_brightness }}" class="narrow"></label>
-          <p class="muted help">The level is used with "A set level"; the night level while dimmed. Times come from the Screen power schedules above: with none ticked the clock is always in its daytime setting. The Screen off button still turns the matrix off. Home Assistant's own light entity for the clock also sets brightness; use one or the other.</p>
+          <label class="field"><span class="label">Night level (%)</span><input name="night_brightness" type="number" min="1" max="100" value="{{ d.awtrix.night_brightness }}" class="input narrow"></label>
+          <p class="hint">The level is used with "A set level"; the night level while dimmed. Times come from the Screen power schedules above: with none ticked the clock is always in its daytime setting. The Screen off button still turns the matrix off. Home Assistant's own light entity for the clock also sets brightness; use one or the other.</p>
         </fieldset>
-        <div class="row"><button class="primary">Save</button></div>
+        <div class="row"><button class="btn btn-primary">Save</button></div>
       </form>
       <form method="post" action="{{ url_for('ui.delete_agent', agent_id=d.agent_id) }}" class="row"
-            data-confirm="Forget {{ d.agent }}? Apps already on the clock stay there until it restarts; clear test apps first if you want them gone."><input type="hidden" name="csrf_token" value="{{ csrf_token() }}"><button class="danger">Forget {{ d.agent }}</button></form>
+            data-confirm="Forget {{ d.agent }}? Apps already on the clock stay there until it restarts; clear test apps first if you want them gone."><input type="hidden" name="csrf_token" value="{{ csrf_token() }}"><button class="btn btn-ghost text-danger">Forget {{ d.agent }}</button></form>
       {% else %}
-      <h2>Display</h2>
-      <form method="post" action="{{ url_for('ui.display_transition', display_id=d.id) }}" class="row"><input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
-        <label>Moving between items
-          <select name="transition">
+      </section>
+      <section class="card card-pad stack">
+      <h2 class="h2">Display</h2>
+      <form method="post" action="{{ url_for('ui.display_transition', display_id=d.id) }}" class="line"><input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
+        <label class="field"><span class="label">Moving between items</span><select name="transition" class="input">
             {% for value, label in transitions %}<option value="{{ value }}" {% if d.transition == value %}selected{% endif %}>{{ label }}</option>{% endfor %}
           </select>
         </label>
-        <button class="primary">Set</button>
+        <button class="btn btn-primary">Set</button>
       </form>
-      <form method="post" action="{{ url_for('ui.display_zoom', display_id=d.id) }}" class="row"><input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
-        <label>Zoom for everything on this display <input name="zoom" type="number" step="0.05" min="0.1" max="10" value="{{ d.zoom }}" class="narrow"></label>
-        <button class="primary">Set</button>
+      <form method="post" action="{{ url_for('ui.display_zoom', display_id=d.id) }}" class="line"><input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
+        <label class="field"><span class="label">Zoom for everything on this display</span><input name="zoom" type="number" step="0.05" min="0.1" max="10" value="{{ d.zoom }}" class="input narrow"></label>
+        <button class="btn btn-primary">Set</button>
       </form>
       {% endif %}
       {% if not d.online and d.kind != 'awtrix' %}
       <form method="post" action="{{ url_for('ui.delete_agent', agent_id=d.agent_id) }}" class="row"
-            data-confirm="Forget {{ d.agent }} and all of its displays?"><input type="hidden" name="csrf_token" value="{{ csrf_token() }}"><button class="danger">Forget {{ d.agent }}{{ '' if d.kind == 'eink' else ' and its displays' }}</button></form>
+            data-confirm="Forget {{ d.agent }} and all of its displays?"><input type="hidden" name="csrf_token" value="{{ csrf_token() }}"><button class="btn btn-ghost text-danger">Forget {{ d.agent }}{{ '' if d.kind == 'eink' else ' and its displays' }}</button></form>
       {% endif %}
+      </section>
     </div>
   </div>
   {% if d.kind == 'awtrix' %}{% include "_awtrix_test.html" %}{% endif %}
   {% if d.kind == 'eink' %}
-  <section class="battery" data-battery="/api/v1/displays/{{ d.id }}/battery" data-days="7">
-    <div class="row spread">
-      <h2>Battery</h2>
+  <section class="card card-pad battery" data-battery="/api/v1/displays/{{ d.id }}/battery" data-days="7">
+    <div class="row-between">
+      <h2 class="h2">Battery</h2>
       <nav class="tabs" aria-label="Time range">
-        <a href="#" data-days="1">24 hours</a>
-        <a href="#" data-days="7">7 days</a>
-        <a href="#" data-days="30">30 days</a>
-        <a href="#" data-days="90">90 days</a>
+        <a href="#" role="button" data-days="1">24 hours</a>
+        <a href="#" role="button" data-days="7">7 days</a>
+        <a href="#" role="button" data-days="30">30 days</a>
+        <a href="#" role="button" data-days="90">90 days</a>
       </nav>
     </div>
     <div class="battery-stats">
-      <div class="card stat" data-stat="now"><div class="label">Now</div><div class="stat-value">–</div><div class="stat-sub">&nbsp;</div></div>
-      <div class="card stat" data-stat="rate"><div class="label">Falling by</div><div class="stat-value">–</div><div class="stat-sub">&nbsp;</div></div>
-      <div class="card stat" data-stat="left"><div class="label">Estimated left</div><div class="stat-value">–</div><div class="stat-sub">&nbsp;</div></div>
+      <div class="card stat" data-stat="now"><div class="eyebrow">Now</div><div class="stat-value">–</div><div class="stat-sub">&nbsp;</div></div>
+      <div class="card stat" data-stat="rate"><div class="eyebrow">Falling by</div><div class="stat-value">–</div><div class="stat-sub">&nbsp;</div></div>
+      <div class="card stat" data-stat="left"><div class="eyebrow">Estimated left</div><div class="stat-value">–</div><div class="stat-sub">&nbsp;</div></div>
     </div>
-    <div class="card"><div class="battery-chart" data-chart role="img" aria-label="Battery level of {{ d.name }} over time"></div></div>
-    <p class="muted help">The level is worked out from the battery's voltage, which the device reports each time it wakes, so it is a guide, not a gauge: it dips while the device is busy and reads high for a while after a charge. The estimate is a straight line through the readings since the last charge.</p>
-    <details data-readings hidden>
+    <div class="battery-chart" data-chart role="img" aria-label="Battery level of {{ d.name }} over time"></div>
+    <p class="hint">The level is worked out from the battery's voltage, which the device reports each time it wakes, so it is a guide, not a gauge: it dips while the device is busy and reads high for a while after a charge. The estimate is a straight line through the readings since the last charge.</p>
+    <details class="fold" data-readings hidden>
       <summary>Latest readings</summary>
-      <table>
+      <div class="scroll-x"><table class="table">
         <thead><tr><th>When</th><th>Level</th><th>Voltage</th></tr></thead>
         <tbody></tbody>
-      </table>
+      </table></div>
     </details>
   </section>
   {% endif %}
 </div>
-<script>window.VS_DISPLAYS = [{{ d | tojson }}];</script>
+{% endblock %}
+{% block scripts %}
+<script type="application/json" id="displays">{{ [d] | tojson }}</script>
 {% if d.kind == 'eink' %}
-<script src="{{ url_for('static', filename='vendor/echarts.min.js') }}"></script>
-<script src="{{ url_for('static', filename='charts.js') }}"></script>
+<script src="{{ url_for('static', filename='vendor/echarts.min.js') }}" defer></script>
+<script src="{{ url_for('static', filename='charts.js') }}" defer></script>
 {% endif %}
-<script src="{{ url_for('static', filename='displays.js') }}"></script>
-{% if d.kind == 'awtrix' %}<script src="{{ url_for('static', filename='awtrix.js') }}"></script>{% endif %}
+<script src="{{ url_for('static', filename='displays.js') }}" defer></script>
+{% if d.kind == 'awtrix' %}<script src="{{ url_for('static', filename='awtrix.js') }}" defer></script>{% endif %}
 {% endblock %}

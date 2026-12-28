@@ -85,8 +85,9 @@ The tests cover the server and the agent's decision logic. They do not drive a r
    A **split screen** is a content item that shows several others at once on a grid (2 by 4 for portrait, 4 by 2 for landscape, 3 by 2 for an e-ink panel); a page can cover one cell or a block of them. It uses iframes, so sites that need a login may not stay signed in inside a pane.
    To make one cell of a split screen rotate through several pages, put them in a playlist and place "*playlist name* (rotating)" on the grid.
 3. **Playlists**: order content items and give each a duration. One item makes a static screen.
-4. **Displays**: assign a playlist, push a temporary override, identify or reload a screen, step through the playlist, set a per-display zoom, and choose which screen power schedules apply.
-5. **Schedules**: define named periods (start time, end time, days). Use them per display for screen power (the monitor is on during any ticked schedule, always on with none) and for playlists by time (show a different playlist while a schedule is active).
+4. **Displays**: every screen in one list, problems first, with what each is showing. Open one to assign a playlist, push a temporary override, identify or reload a screen, step through the playlist, set a per-display zoom, and choose which screen power schedules apply.
+5. **Send**: put a notice, a photo, a page from Content or a link on one screen or all of them for a while, from Displays, the Send page, a phone's share menu or a bookmark. A sent photo is deleted once no screen shows it. A pixel clock takes notices and pages with a pixel-clock view, not photos or links.
+6. **Schedules**: define named periods (start time, end time, days). Use them per display for screen power (the monitor is on during any ticked schedule, always on with none) and for playlists by time (show a different playlist while a schedule is active).
 
 ### E-ink displays (TRMNL)
 
@@ -196,7 +197,7 @@ A module is a page folder with a `module.json` listing its options (see [pages/w
 
 ### Home Assistant
 
-On the **Settings** page, enter the address and login of the MQTT broker Home Assistant uses. Every Pi and display then appears in Home Assistant by itself, as devices with entities: online status, a screen switch, a playlist selector, what is showing, page problems, the Pi's temperature, memory and power, and buttons for Identify, Reload, Next, Previous, Restart browsers and Reboot. Only the server talks to the broker; the Pis still talk only to the server. If the server stops, the entities show as unavailable.
+On the **Settings** page, enter the address and login of the MQTT broker Home Assistant uses. Every Pi and display then appears in Home Assistant by itself, as devices with entities: online status, a screen switch, a playlist selector, what is showing, page problems, the Pi's temperature, memory and power, buttons for Identify, Reload, Next, Previous, Restart browsers and Reboot, and a **Notice** per display: `notify.send_message` with that entity puts the words on the screen for 10 minutes (the first line biggest). Only the server talks to the broker; the Pis still talk only to the server. If the server stops, the entities show as unavailable.
 
 An e-ink display appears as one device with its own entities: online (it made the wake it was told to make), battery, battery voltage, Wi-Fi signal, last and next check-in, what the panel shows and when it was drawn, page problem, data stale, a playlist selector, a **Show** selector (pick a content item to show it for 10 minutes; "Playlist" goes back) and a Draw again button.
 
@@ -211,6 +212,14 @@ For Home Assistant and n8n. Full contract in [shared/API.md](shared/API.md).
 ```bash
 curl -X POST http://vitalsigns.lan:8080/api/v1/displays/signage-pi:left/override \
   -H 'Content-Type: application/json' -d '{"url": "https://example.com", "minutes": 5}'
+```
+
+Words work too, with no page to make first. The screen draws them as big as they fit:
+
+```bash
+curl -X POST http://vitalsigns.lan:8080/api/v1/displays/signage-pi:left/override \
+  -H 'Content-Type: application/json' \
+  -d '{"title": "Leave in 10 minutes", "text": "Dentist, 14:30", "icon": "leave", "minutes": 10}'
 ```
 
 ## Development

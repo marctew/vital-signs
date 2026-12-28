@@ -1,0 +1,65 @@
+{% extends "base.html" %}
+{% block title %}Devices · Vital Signs{% endblock %}
+{% block main %}
+{{ page_header('Settings') }}
+{% include "_settings_tabs.html" %}
+<div class="du-stack">
+  <section class="card">
+    <div class="du-card-head"><h2 class="h2">Devices</h2><span class="small muted">What's behind each screen</span></div>
+    <ul class="du-rows">
+      {% for a in agents %}
+      <li class="du-row device" data-agent="{{ a.id }}">
+        <span class="du-row-lead">{{ icon('clock' if a.kind == 'awtrix' else 'device') }}</span>
+        <div class="du-row-main">
+          <div class="screen-name"><span class="block du-row-title">{{ a.hostname }}</span>
+            <span class="js-agent-online {{ 'badge-success' if a.online else 'badge-danger' }}">{{ 'online' if a.online else 'offline' }}</span>
+            {% if a.version_drift %}<span class="badge-warning" title="Agent {{ a.git_sha }}, server {{ server_sha }}">needs updating</span>{% endif %}</div>
+          <div class="du-row-sub">{{ a.displays | join(', ') or 'No displays' }}, {{ 'firmware' if a.kind in ('eink', 'awtrix') else 'agent' }} {{ a.git_sha }}</div>
+          <dl class="device-facts js-facts">{% for f in a.facts %}<div><dt>{{ f.label }}</dt><dd {% if f.warn %}class="text-warning"{% endif %}>{{ f.value }}</dd></div>{% endfor %}</dl>
+        </div>
+        <div class="row device-actions">
+          {% if a.kind == 'pi' %}
+          <form method="post" action="{{ url_for('ui.agent_command', agent_id=a.id, type_='restart_browser') }}"
+                data-confirm="Restart the browsers on {{ a.hostname }}? Its screens go blank for a few seconds." data-confirm-yes="Restart"><input type="hidden" name="csrf_token" value="{{ csrf_token() }}"><button class="btn btn-ghost btn-sm">Restart browsers</button></form>
+          <form method="post" action="{{ url_for('ui.agent_command', agent_id=a.id, type_='reboot') }}"
+                data-confirm="Reboot {{ a.hostname }}? Its screens go dark for up to a minute."><input type="hidden" name="csrf_token" value="{{ csrf_token() }}"><button class="btn btn-ghost btn-sm">Reboot</button></form>
+          {% endif %}
+          {% if a.kind == 'awtrix' or not a.online %}
+          <form method="post" action="{{ url_for('ui.delete_agent', agent_id=a.id) }}"
+                data-confirm="Forget {{ a.hostname }}{{ '? Apps already on the clock stay there until it restarts.' if a.kind == 'awtrix' else '? It shows up again as a new display the next time it wakes.' if a.kind == 'eink' else ' and all of its displays?' }}"><input type="hidden" name="csrf_token" value="{{ csrf_token() }}"><button class="btn btn-ghost btn-sm text-danger">Forget</button></form>
+          {% endif %}
+        </div>
+      </li>
+      {% else %}
+      <li class="du-row muted">Nothing has checked in yet.</li>
+      {% endfor %}
+    </ul>
+  </section>
+  <section class="card card-pad">
+    <div class="row-between">
+      <div><h2 class="h2">Software</h2><p class="muted">Server version {{ server_sha }}. Updating pulls the latest onto the server and every Pi.</p></div>
+      <form method="post" action="{{ url_for('ui.update_all') }}" data-confirm="Pull the latest version on the server and every Pi? Devices with changes restart, and their screens reload."><input type="hidden" name="csrf_token" value="{{ csrf_token() }}"><button class="btn btn-ghost">Update all</button></form>
+    </div>
+  </section>
+  <section class="card card-pad stack" id="add">
+    <h2 class="h2">Add a screen</h2>
+    <p class="muted">A Raspberry Pi and an e-ink display add themselves: a Pi when its agent first polls the server, an e-ink display when it first wakes (then adopt it on <a class="link" href="{{ url_for('ui.dashboard') }}">Displays</a>). A pixel clock you add here.</p>
+    <h3 class="h3">Add a pixel clock</h3>
+    <p class="muted">An Ulanzi TC001 or another clock running AWTRIX 3. It must be on: the server checks it answers before adding it.</p>
+    <form method="post" action="{{ url_for('ui.awtrix_add') }}" class="stack form"><input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
+      <div class="line">
+        <label class="field"><span class="label">Name</span><input name="name" required maxlength="24" pattern="[a-z0-9][a-z0-9-]*" placeholder="desk" class="input"></label>
+        <label class="field"><span class="label">Address</span><input name="host" required placeholder="192.168.1.50" class="input"></label>
+        <label class="field"><span class="label">MQTT prefix</span><input name="mqtt_prefix" placeholder="awtrix_desk" class="input"></label>
+      </div>
+      <div class="line">
+        <label class="field"><span class="label">Username</span><input name="username" autocomplete="off" class="input"></label>
+        <label class="field"><span class="label">Password</span><input name="password" type="password" autocomplete="new-password" class="input"></label>
+      </div>
+      <p class="hint">Username and password only if they're set on the clock's own web page. The MQTT prefix is on that page too.</p>
+      <div><button class="btn btn-primary">Add</button></div>
+    </form>
+  </section>
+</div>
+{% endblock %}
+{% block scripts %}<script src="{{ url_for('static', filename='displays.js') }}" defer></script>{% endblock %}

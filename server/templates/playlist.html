@@ -1,58 +1,56 @@
 {% extends "base.html" %}
+{% block title %}{{ playlist.name }} · Vital Signs{% endblock %}
 {% block main %}
-<h1>Playlist: {{ playlist.name }}</h1>
-<form method="post" action="{{ url_for('ui.playlist_rename', playlist_id=playlist.id) }}" class="row"><input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
-  <label>Name <input name="name" value="{{ playlist.name }}" required></label>
-  <button>Rename</button>
-</form>
-
-<p class="muted">Assign this playlist to a display to show its items full screen in turn. To rotate them inside one cell of a split screen
-instead, place <strong>{{ playlist.name }} (rotating)</strong> on the split's grid. Split screens inside the playlist are skipped there.</p>
-
-{% if on_eink %}
-<p class="muted">This playlist is on an e-ink display. There, an item stays up for at least the display's shortest sleep, however short its duration, because the panel can only change when the device wakes.</p>
-{% endif %}
-
-<h2>Items</h2>
-<table>
-  <thead><tr><th>#</th><th>Content</th><th>Duration (s)</th><th></th></tr></thead>
-  <tbody>
-  {% for i in items %}
-    <tr>
-      <td>{{ loop.index }}</td>
-      <td>{{ i.name }}<br><code>{{ i.url }}</code></td>
-      <td>
-        <form method="post" action="{{ url_for('ui.playlist_item_update', playlist_id=playlist.id, item_id=i.id) }}" class="row"><input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
-          <input name="duration" type="number" min="1" value="{{ i.duration }}" class="narrow" aria-label="Duration in seconds">
-          <button class="primary">Save</button>
-        </form>
-      </td>
-      <td class="row">
-        <form method="post" action="{{ url_for('ui.playlist_item_move', playlist_id=playlist.id, item_id=i.id) }}"><input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
-          <button name="dir" value="up" {% if loop.first %}disabled{% endif %} aria-label="Move up">↑</button>
-          <button name="dir" value="down" {% if loop.last %}disabled{% endif %} aria-label="Move down">↓</button>
-        </form>
-        <form method="post" action="{{ url_for('ui.playlist_item_delete', playlist_id=playlist.id, item_id=i.id) }}"><input type="hidden" name="csrf_token" value="{{ csrf_token() }}"><button class="danger">Remove</button></form>
-      </td>
-    </tr>
-  {% else %}
-    <tr><td colspan="4" class="muted">Empty playlist.</td></tr>
-  {% endfor %}
-  </tbody>
-</table>
-
-<h2>Add item</h2>
-{% if content %}
-<form method="post" action="{{ url_for('ui.playlist_item_add', playlist_id=playlist.id) }}" class="row"><input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
-  <label>Content
-    <select name="content_id">
-      {% for c in content %}<option value="{{ c.id }}">{{ c.name }}</option>{% endfor %}
-    </select>
-  </label>
-  <label>Duration (s) <input name="duration" type="number" min="1" value="30" class="narrow"></label>
-  <button class="primary">Add</button>
-</form>
-{% else %}
-<p class="muted">Add some <a href="{{ url_for('ui.content') }}">content</a> first.</p>
-{% endif %}
+<p class="back"><a class="link" href="{{ url_for('ui.playlists') }}">{{ icon('chevron-left', 'icon-sm') }}Playlists</a></p>
+{{ page_header(playlist.name) }}
+<div class="du-cols-main">
+  <section class="card">
+    <ul class="du-rows">
+      {% for i in items %}
+      <li class="du-row playlist-item">
+        <span class="du-row-lead num">{{ loop.index }}</span>
+        <div class="du-row-main"><a class="block du-row-title" href="{{ url_for('ui.content_edit', item_id=i.content_id) }}">{{ i.name }}</a><div class="du-row-sub">{{ i.url }}</div></div>
+        <div class="playlist-tools">
+          <form method="post" action="{{ url_for('ui.playlist_item_update', playlist_id=playlist.id, item_id=i.id) }}" class="row"><input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
+            <input name="duration" type="number" min="1" value="{{ i.duration }}" class="input narrow" aria-label="Seconds {{ i.name }} stays up"><span class="small muted">sec</span>
+            <button class="btn btn-ghost btn-sm">Save</button>
+          </form>
+          <form method="post" action="{{ url_for('ui.playlist_item_move', playlist_id=playlist.id, item_id=i.id) }}"><input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
+            <button class="btn-icon" name="dir" value="up" {% if loop.first %}disabled{% endif %} aria-label="Move {{ i.name }} up">{{ icon('chevron-up') }}</button><button class="btn-icon" name="dir" value="down" {% if loop.last %}disabled{% endif %} aria-label="Move {{ i.name }} down">{{ icon('chevron-down') }}</button>
+          </form>
+          <form method="post" action="{{ url_for('ui.playlist_item_delete', playlist_id=playlist.id, item_id=i.id) }}"><input type="hidden" name="csrf_token" value="{{ csrf_token() }}"><button class="btn-icon" aria-label="Remove {{ i.name }}" title="Remove">{{ icon('x') }}</button></form>
+        </div>
+      </li>
+      {% else %}
+      <li class="du-row muted">Nothing in it yet.</li>
+      {% endfor %}
+    </ul>
+  </section>
+  <div class="du-stack">
+    <section class="card card-pad stack">
+      <h2 class="h2">Add item</h2>
+      {% if content %}
+      <form method="post" action="{{ url_for('ui.playlist_item_add', playlist_id=playlist.id) }}" class="line"><input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
+        <label class="field grow"><span class="label">Content</span><select name="content_id" class="input">
+            {% for c in content %}<option value="{{ c.id }}">{{ c.name }}</option>{% endfor %}
+          </select>
+        </label>
+        <label class="field"><span class="label">Seconds</span><input name="duration" type="number" min="1" value="30" class="input narrow"></label>
+        <button class="btn btn-primary">Add</button>
+      </form>
+      {% else %}
+      <p class="muted">Add some <a class="link" href="{{ url_for('ui.content') }}">content</a> first.</p>
+      {% endif %}
+    </section>
+    <section class="card card-pad stack">
+      <h2 class="h2">Name</h2>
+      <form method="post" action="{{ url_for('ui.playlist_rename', playlist_id=playlist.id) }}" class="line"><input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
+        <label class="field grow"><span class="label">Name</span><input name="name" value="{{ playlist.name }}" required class="input"></label>
+        <button class="btn btn-ghost">Rename</button>
+      </form>
+      <p class="small muted">Give a screen this playlist on its own page. To rotate it inside one cell of a split screen instead, place <strong>{{ playlist.name }} (rotating)</strong> on the split's grid; split screens in the playlist are skipped there.</p>
+      {% if on_eink %}<p class="small muted">It's on an e-ink display, where an item stays up for at least the display's shortest sleep: the panel can only change when the device wakes.</p>{% endif %}
+    </section>
+  </div>
+</div>
 {% endblock %}

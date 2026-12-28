@@ -1,5 +1,6 @@
 """Admin pages: dashboard, a display's page, content, playlists, uploads, split screens."""
 import io
+import re
 import zipfile
 
 
@@ -26,12 +27,14 @@ def test_every_page_renders(server):
 
 
 def test_phone_layout_of_content_and_the_more_button(server):
-    """The Content table scrolls in its own box, and the app's <details> look stays off the bottom nav's More."""
+    """Content is a list of rows, so nothing scrolls sideways, and the app's own CSS leaves bare elements alone, so the
+    shared parts (the bottom nav's More is a <details>) keep their look."""
     server.add_content("News")
     page = server.client.get("/content").text
-    assert '<div class="scroll-x">\n<table>' in page
+    assert 'class="du-rows"' in page and "<table" not in page
     css = server.client.get("/static/vitalsigns.css").text
-    assert "\nmain details {" in css and "\ndetails {" not in css
+    for bare in ("details", "button", "label", "input", "table", "td", "h1", "h2", "a", "select", "textarea"):
+        assert not re.search(rf"(^|[\n,]\s*){bare}\s*[{{,]", css), bare
 
 
 def test_dashboard_is_an_overview_and_display_page_has_the_settings(server):
@@ -132,7 +135,8 @@ def test_three_by_two_grid_for_eink_panels(server):
     server.post("/content/module/notice", name="Note", opt_text="hello")
     a, b, note = server.add_content("A"), server.add_content("B"), server.ids()["Note"]
     page = save_split(server, "/content/split", "Panel", "3x2", [pane(a, 0, 0, 1, 2), pane(note, 1, 0, 2, 1), pane(b, 2, 1)]).text
-    assert "Split screen: A / Note / B" in page and "E-ink panel: 3 wide by 2 tall" in page
+    assert "Split screen: A / Note / B" in page
+    assert "E-ink panel: 3 wide by 2 tall" in server.client.get("/content?add=split").text
     split_id = server.ids()["Panel"]
     html = server.client.get(f"/split/{split_id}/").text
     assert "repeat(3, 1fr)" in html and "repeat(2, 1fr)" in html and html.count("<iframe") == 3

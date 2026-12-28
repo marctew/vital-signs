@@ -25,7 +25,7 @@ TUNNEL = {"CF-Connecting-IP": "203.0.113.9", "CF-Ray": "8f00000000000000-LHR", "
 
 @pytest.fixture(autouse=True)
 def no_login_delay(monkeypatch):
-    monkeypatch.setattr(auth.time, "sleep", lambda seconds: None)
+    monkeypatch.setattr(auth.lockout, "delay", 0)
 
 
 def _jpeg():
@@ -309,7 +309,7 @@ def test_local_pages_are_plain_names_through_the_tunnel(site):
     """/pages/ is LAN only, so the Local pages list doesn't link to it from outside (a link would 404)."""
     html = Visitor(site).sign_in().get("/local-pages").text
     assert 'href="/pages/' not in html
-    assert "<td>clock</td>" in html
+    assert '<span class="block du-row-title">clock</span>' in html
     assert "Open on the home network" in html
 
 
