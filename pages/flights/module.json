@@ -1,6 +1,6 @@
 {
   "name": "Flights overhead",
-  "description": "A live map of aircraft near a place, with details and a photo of one of them (from adsb.lol, no account needed).",
+  "description": "A live map of aircraft near a place, with details and a photo of one of them (from adsb.fi or adsb.lol, no account needed).",
   "can_hide": true,
   "data": "flights",
   "options": [

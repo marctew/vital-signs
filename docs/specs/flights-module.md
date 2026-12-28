@@ -13,7 +13,7 @@ What was built differs from this spec in these places. The code is the reference
 - **Airlines:** OpenFlights is out of date, and its defunct airlines' designators get reused (KNM showed a UK charter helicopter as "Komsomolsk-on-Amur Air"). Only active airlines are kept, with hand corrections in `tools/airlines_extra.json`. The lookup tables live in `server/flightdata/`, not `server/data/`, because `/data/` is the gitignored runtime folder.
 - **Planespotters** refuses clients without a contact address in the User-Agent. Flight requests send `VitalSigns/1.0 (+https://github.com/marctew/vital-signs)` (`FLIGHTS_USER_AGENT` in `server/modules.py`).
 - **Routes:** the adsb.lol routeset endpoint answered `201` with an empty body during the build (and `/api/0/route` said "no healthy upstream"), so the reply format is implemented from adsb.lol's documentation and tested with a fixture, not checked live. An empty or bad reply counts as a failure: nothing is cached, and route lookups pause for 60 s.
-- **airplanes.live** refuses data-centre addresses (403 asking you to contact them). It should answer from a home connection, but it is only the fallback.
+- **airplanes.live** turned out to refuse home connections too (403 asking you to contact them), and adsb.lol limits a client asking every 10 seconds. So since 1.2.3 the first source is **adsb.fi** (one request a second, personal use, must be named on screen), then adsb.lol. Both are asked about a point rounded to two decimals. The rest of this document is the plan as first written.
 - **The card's space on the map is reserved, only growing,** so the map doesn't re-zoom each time a card with or without a route comes round.
 
 ## Decisions already made

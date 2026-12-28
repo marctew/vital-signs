@@ -1107,11 +1107,11 @@ def fetch_qr(cfg, content_id):
     return {"svg": out.getvalue().decode("utf-8")}
 
 
-# --- flights overhead (adsb.lol / airplanes.live, routes from adsb.lol, photos from planespotters.net) ---
+# --- flights overhead (adsb.fi / adsb.lol, routes from adsb.lol, photos from planespotters.net) ---
 
 FLIGHT_SOURCES = (
-    ("adsb.lol", "https://api.adsb.lol/v2/point/{lat:.4f}/{lon:.4f}/{nm}"),
-    ("airplanes.live", "https://api.airplanes.live/v2/point/{lat:.4f}/{lon:.4f}/{nm}"),
+    ("adsb.fi", "https://opendata.adsb.fi/api/v3/lat/{lat:.2f}/lon/{lon:.2f}/dist/{nm}"),       # one request a second
+    ("adsb.lol", "https://api.adsb.lol/v2/point/{lat:.2f}/{lon:.2f}/{nm}"),
 )
 ROUTESET_URL = "https://api.adsb.lol/api/0/routeset"
 PHOTO_URL = "https://api.planespotters.net/pub/photos/hex/{hex}"
@@ -1124,7 +1124,7 @@ PHOTO_TTL, PHOTO_MISS_TTL, PHOTOS_PER_FETCH = 24 * 3600, 6 * 3600, 3
 TRAIL_POINTS, TRAIL_FORGET = 40, 300
 LOOKUP_BACKOFF = 60              # after a route or photo service fails, leave it alone this long
 # After an aircraft source fails, it is skipped for: at least this long, or as long as a 429 asks; an hour if it
-# refused us outright (airplanes.live answers 403 to anyone who has not written to them first).
+# refused us outright (401 or 403).
 SOURCE_BACKOFF, SOURCE_REFUSED_BACKOFF, SOURCE_RATE_LIMIT_MIN = 30, 3600, 15
 EMERGENCY_SQUAWKS = ("7500", "7600", "7700")
 _COORDS = re.compile(r"^\s*(-?\d{1,3}(?:\.\d+)?)\s*,\s*(-?\d{1,3}(?:\.\d+)?)\s*$")
@@ -1279,8 +1279,9 @@ def _flight_post(url, payload):
 def _flight_aircraft(cfg, lat, lon):
     """(source name, list of raw readsb aircraft) from the first public API that answers.
 
-    A local receiver (readsb / tar1090 aircraft.json) would slot in here."""
-    nm = max(1, min(250, math.ceil(float(cfg.get("range_km") or 40) / 1.852)))
+    They are asked about a point to the nearest kilometre or so, not the house itself, and a mile further out to make
+    up for it: distances are worked out here. A local receiver (readsb / tar1090 aircraft.json) would slot in here."""
+    nm = max(1, min(250, math.ceil(float(cfg.get("range_km") or 40) / 1.852) + 1))
     error = None
     for name, template in FLIGHT_SOURCES:
         now = time.time()
@@ -1290,9 +1291,10 @@ def _flight_aircraft(cfg, lat, lon):
         try:
             body, _ = _flight_get(template.format(lat=lat, lon=lon, nm=nm))
             payload = json.loads(body)
-            if not isinstance(payload.get("ac"), list):
+            found = payload.get("ac", payload.get("aircraft"))       # readsb itself says "aircraft"
+            if not isinstance(found, list):
                 raise ValueError(f"{name} reply has no aircraft list")
-            return name, payload["ac"]
+            return name, found
         except (urllib.error.URLError, OSError, ValueError, AttributeError) as e:
             wait = source_backoff(e)
             with _flight_lock:
@@ -2072,7 +2074,7 @@ PROVIDERS = {
     "sun": (fetch_sun, 3600),
     "air": (fetch_air, 1800),
     "qr": (fetch_qr, 3600),
-    "flights": (fetch_flights, 10),     # adsb.lol rate limits a client polling every 5 seconds
+    "flights": (fetch_flights, 10),     # the sources limit how often they are asked
     "printer": (fetch_printer, 5),
     "sabnzbd": (fetch_sabnzbd, 4),
     "ha_sensors": (fetch_ha_sensors, 5),

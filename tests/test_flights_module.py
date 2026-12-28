@@ -41,7 +41,7 @@ class Upstream:
         for name in self.fail:
             if name in url:
                 raise urllib.error.URLError("down")
-        if "/v2/point/" in url:
+        if "/v2/point/" in url or "adsb.fi/" in url:
             return json.dumps(self.aircraft).encode(), "application/json"
         hex_ = url.rsplit("/", 1)[-1]
         found = self.photos.get(hex_)
@@ -117,11 +117,19 @@ def test_centre(monkeypatch):
     assert modules._centre({"location": "Towcester, UK"})[2] == "Towcester" and up.count("geocode") == 1
 
 
+def test_the_sources_are_not_told_where_the_house_is(monkeypatch):
+    up = Upstream(monkeypatch)
+    result = modules.fetch_flights({**CFG, "place": "52.13441, -0.99012", "range_km": 40}, 1)
+    asked = next(c[1] for c in up.calls if c[0] == "get" and "adsb" in c[1])
+    assert asked.endswith("/lat/52.13/lon/-0.99/dist/23") and result["centre"]["lat"] == 52.134
+    assert all(a["dist_km"] <= 40 for a in result["aircraft"])
+
+
 def test_fallback_source(monkeypatch):
-    up = Upstream(monkeypatch, fail={"adsb.lol/v2"})
+    up = Upstream(monkeypatch, fail={"adsb.fi"})
     result = modules.fetch_flights(CFG, 1)
-    assert result["source"] == "airplanes.live" and result["aircraft"]
-    up.fail = {"/v2/point/"}
+    assert result["source"] == "adsb.lol" and result["aircraft"]
+    up.fail = {"adsb.fi", "/v2/point/"}
     with pytest.raises(urllib.error.URLError):
         modules.fetch_flights(CFG, 1)
 
@@ -209,12 +217,12 @@ def test_module_item_end_to_end(server, monkeypatch):
     up = Upstream(monkeypatch)
     url = f"/api/module/{content_id}/data"
     good = server.client.get(url).json
-    assert good["source"] == "adsb.lol" and good["centre"]["place"] == "52.134, -0.990" and good["aircraft"]
+    assert good["source"] == "adsb.fi" and good["centre"]["place"] == "52.134, -0.990" and good["aircraft"]
     assert all(a["trail"] == [] for a in good["aircraft"]), "tracks were left off"
     assert server.client.get("/pages/flights/").status_code == 200
     # both sources down: the last good result is served
     modules._cache.clear()
-    up.fail = {"/v2/point/"}
+    up.fail = {"adsb.fi/", "/v2/point/"}
     assert server.client.get(url).json == good
 
 
@@ -228,11 +236,11 @@ def http_error(code, retry_after=None):
 
 
 def test_sources_back_off_after_failing(monkeypatch):
-    """adsb.lol answers 429 with a Retry-After; airplanes.live answers 403 until you have written to them."""
+    """One answers 429 with a Retry-After, the other refuses with a 403."""
     clock = [1000.0]
     monkeypatch.setattr(modules.time, "time", lambda: clock[0])
     up = Upstream(monkeypatch)
-    replies = {"adsb.lol": http_error(429, 40), "airplanes.live": http_error(403)}
+    replies = {"adsb.fi": http_error(429, 40), "adsb.lol": http_error(403)}
 
     def get(url):
         up.calls.append(("get", url))
@@ -250,18 +258,18 @@ def test_sources_back_off_after_failing(monkeypatch):
     with pytest.raises(urllib.error.URLError, match="backing off"):
         modules.fetch_flights(CFG, 1)
     assert up.count("get") == 2
-    # adsb.lol's Retry-After has passed; airplanes.live is still left alone for the hour.
-    replies["adsb.lol"] = None
+    # adsb.fi's Retry-After has passed; adsb.lol is still left alone for the hour.
+    replies["adsb.fi"] = None
     clock[0] += 31
-    assert modules.fetch_flights(CFG, 1)["source"] == "adsb.lol"
-    replies["adsb.lol"] = urllib.error.URLError("down")
+    assert modules.fetch_flights(CFG, 1)["source"] == "adsb.fi"
+    replies["adsb.fi"] = urllib.error.URLError("down")
     clock[0] += 100
     with pytest.raises(urllib.error.URLError):
         modules.fetch_flights(CFG, 1)
-    assert not [c for c in up.calls if c[0] == "get" and "airplanes.live" in c[1] and c is not up.calls[1]]
+    assert not [c for c in up.calls if c[0] == "get" and "adsb.lol" in c[1] and c is not up.calls[1]]
     clock[0] += modules.SOURCE_REFUSED_BACKOFF
-    replies["airplanes.live"] = None
-    assert modules.fetch_flights(CFG, 1)["source"] == "airplanes.live"
+    replies["adsb.lol"] = None
+    assert modules.fetch_flights(CFG, 1)["source"] == "adsb.lol"
 
 
 def test_retry_after():
@@ -287,9 +295,9 @@ def test_a_failing_item_is_not_fetched_on_every_poll(server, monkeypatch):
     ttl = modules.PROVIDERS["flights"][1]
 
     def fetches():
-        return sum(1 for c in up.calls if c[0] == "get" and "/v2/point/" in c[1])
+        return sum(1 for c in up.calls if c[0] == "get" and ("adsb.fi/" in c[1] or "/v2/point/" in c[1]))
 
-    up.fail = {"/v2/point/"}
+    up.fail = {"adsb.fi/", "/v2/point/"}
     clock[0] += ttl
     assert server.client.get(url).json == good and fetches() == 3       # 1 good, then both sources once
     def retry_at():
@@ -308,7 +316,7 @@ def test_a_failing_item_is_not_fetched_on_every_poll(server, monkeypatch):
     assert waits[:4] == [ttl, 2 * ttl, 4 * ttl, 8 * ttl] and waits[-1] == modules.FAILURE_BACKOFF_MAX
     up.fail = set()
     clock[0] = retry_at() + modules.SOURCE_BACKOFF
-    assert server.client.get(url).json["source"] == "adsb.lol" and not modules._failures
+    assert server.client.get(url).json["source"] == "adsb.fi" and not modules._failures
 
 
 def test_a_failing_item_with_no_saved_data_says_why(server, monkeypatch):
@@ -316,7 +324,7 @@ def test_a_failing_item_with_no_saved_data_says_why(server, monkeypatch):
                 opt_min_alt="0", opt_max_alt="0", opt_featured="cycle", opt_cycle_seconds="12",
                 opt_map_style="dark", opt_units="aviation")
     url = f"/api/module/{server.ids()['Planes']}/data"
-    Upstream(monkeypatch, fail={"/v2/point/"})
+    Upstream(monkeypatch, fail={"adsb.fi/", "/v2/point/"})
     first = server.client.get(url)
     second = server.client.get(url)      # inside the back-off: same answer, no fetch
     assert first.status_code == second.status_code == 502
