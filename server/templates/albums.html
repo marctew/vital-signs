@@ -14,7 +14,7 @@ Photos are turned the right way up and scaled down as they are uploaded. Anyone 
           data-confirm="Delete the album {{ album.name }} and every photo in it?"><input type="hidden" name="csrf_token" value="{{ csrf_token() }}"><button class="btn btn-ghost text-danger">Delete album</button></form>
   </div>
   <form method="post" action="{{ url_for('photos.album_upload', album=album.name) }}" enctype="multipart/form-data" class="line"><input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
-    <label class="field"><span class="label">Add photos</span><input type="file" name="files" accept="image/*" multiple required class="file"></label>
+    <label class="field"><span class="label">Add photos</span><input type="file" name="files" accept="image/*" multiple required class="input"></label>
     <button class="btn btn-primary">Upload</button>
   </form>
   <div class="thumbs">

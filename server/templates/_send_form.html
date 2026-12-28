@@ -23,7 +23,7 @@
     </div>
   </fieldset>
   <fieldset data-for="photo" {% if send.kind != 'photo' %}hidden disabled{% endif %}>
-    <label class="field"><span class="label">Photo</span><input type="file" name="photo" accept="image/*" required class="file"></label>
+    <label class="field"><span class="label">Photo</span><input type="file" name="photo" accept="image/*" required class="input"></label>
   </fieldset>
   {% if send.content %}
   <fieldset data-for="content" {% if send.kind != 'content' %}hidden disabled{% endif %}>

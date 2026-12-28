@@ -64,7 +64,7 @@
     {% for ep, label, glyph, eps in nav[:4] %}
     <a href="{{ url_for(ep) }}" class="{{ on(eps) }}">{{ icon(glyph, 'icon h-5 w-5') }}{{ label }}</a>
     {% endfor %}
-    <details class="menu-wrap nav-more" data-menu>
+    <details class="menu-wrap nav-more" data-du-menu>
       <summary class="{% for ep, label, glyph, eps in rest %}{{ on(eps) }}{% endfor %}">{{ icon('more', 'icon h-5 w-5') }}More</summary>
       <div class="menu">
         {% for ep, label, glyph, eps in rest %}

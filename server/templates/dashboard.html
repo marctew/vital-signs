@@ -41,7 +41,7 @@
           {% if d.kind == 'screen' and (d.playlist or d.playlist_rules) %}
           <form method="post" action="{{ url_for('ui.command', display_id=d.id, type_='next') }}" class="js-next" {% if d.override %}hidden{% endif %}><input type="hidden" name="csrf_token" value="{{ csrf_token() }}"><button class="btn-icon" aria-label="Next on {{ d.name }}" title="Next">{{ icon('chevron-right') }}</button></form>
           {% endif %}
-          <details class="menu-wrap row-menu" data-menu>
+          <details class="menu-wrap row-menu" data-du-menu>
             <summary class="btn-icon" aria-label="More for {{ d.name }}" title="More">{{ icon('more') }}</summary>
             <div class="menu">
               {{ parts.actions(d, 'menu-item') }}

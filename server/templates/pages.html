@@ -25,7 +25,7 @@
   <section class="card card-pad stack">
     <h2 class="h2">Upload a page</h2>
     <form method="post" action="{{ url_for('ui.page_upload') }}" enctype="multipart/form-data" class="stack form"><input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
-      <label class="field"><span class="label">Zip or HTML file</span><input type="file" name="file" accept=".zip,.html,.htm" required class="file"></label>
+      <label class="field"><span class="label">Zip or HTML file</span><input type="file" name="file" accept=".zip,.html,.htm" required class="input"></label>
       <p class="hint">A zip needs an index.html at the top.</p>
       <label class="field"><span class="label">Name (optional)</span><input name="name" placeholder="Sales board" class="input"></label>
       <div><button class="btn btn-primary">Upload</button></div>
