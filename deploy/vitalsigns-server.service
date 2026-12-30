@@ -13,7 +13,9 @@ EnvironmentFile=-/etc/vitalsigns.env
 # One worker: the Home Assistant bridge and module caches live in memory. The port must match
 # `port` in server.toml (install-server.sh fills it in). The access log (its format, the visitor's address only
 # believed from cloudflared, polls left out) is set in gunicorn.conf.py at the repo root.
-ExecStart=@REPO@/.venv/bin/gunicorn --config @REPO@/gunicorn.conf.py --workers 1 --threads 16 --bind 0.0.0.0:@PORT@ --timeout 120 --graceful-timeout 20 wsgi:app
+# --keep-alive: longer than the 90 s cloudflared keeps idle connections. On gunicorn's default 2 s, it closed them as
+# cloudflared was reusing them, and those requests came back as 502s: a page with no CSS (Box Office, 30 Dec 2026).
+ExecStart=@REPO@/.venv/bin/gunicorn --config @REPO@/gunicorn.conf.py --workers 1 --threads 16 --bind 0.0.0.0:@PORT@ --timeout 120 --graceful-timeout 20 --keep-alive 120 wsgi:app
 Restart=always
 RestartSec=3
 
